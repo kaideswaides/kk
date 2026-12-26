@@ -1,0 +1,122 @@
+package com.example.stalker;
+
+import net.minecraft.client.model.HierarchicalModel;
+import net.minecraft.client.model.geom.ModelPart;
+import net.minecraft.client.model.geom.PartPose;
+import net.minecraft.client.model.geom.builders.*;
+import net.minecraft.util.Mth;
+
+public class StalkerModel extends HierarchicalModel<StalkerEntity> {
+    private final ModelPart root, head, armR, armL, foreR, foreL, thighR, thighL, torso;
+
+    public StalkerModel(ModelPart root) {
+        this.root = root;
+        head = root.getChild("hips").getChild("torso").getChild("head");
+        armR = root.getChild("hips").getChild("torso").getChild("arm_r");
+        armL = root.getChild("hips").getChild("torso").getChild("arm_l");
+        foreR = root.getChild("hips").getChild("torso").getChild("arm_r").getChild("fore_r");
+        foreL = root.getChild("hips").getChild("torso").getChild("arm_l").getChild("fore_l");
+        thighR = root.getChild("hips").getChild("thigh_r");
+        thighL = root.getChild("hips").getChild("thigh_l");
+        torso = root.getChild("hips").getChild("torso");
+    }
+
+    public static LayerDefinition createLayer() {
+        MeshDefinition mesh = new MeshDefinition();
+        PartDefinition root = mesh.getRoot();
+        PartDefinition hips = root.addOrReplaceChild("hips", CubeListBuilder.create().texOffs(0, 0).addBox(-3.000F,-1.500F,-1.500F, 6.000F,3.000F,3.000F),
+                PartPose.offsetAndRotation(0.000F,9.100F,1.000F,0.000F,0.000F,0.000F));
+        PartDefinition torso = hips.addOrReplaceChild("torso", CubeListBuilder.create().texOffs(18, 0).addBox(-2.000F,-5.000F,-1.000F, 4.000F,5.000F,3.000F).texOffs(32, 0).addBox(-4.500F,-11.000F,-2.000F, 9.000F,6.000F,5.000F),
+                PartPose.offsetAndRotation(0.000F,-1.000F,0.000F,0.450F,0.000F,0.000F));
+        PartDefinition hump = torso.addOrReplaceChild("hump", CubeListBuilder.create().texOffs(60, 0).addBox(0.000F,-2.000F,-1.000F, 5.000F,3.000F,3.000F),
+                PartPose.offsetAndRotation(1.000F,-10.000F,1.000F,0.200F,0.000F,0.150F));
+        PartDefinition spine = torso.addOrReplaceChild("spine", CubeListBuilder.create().texOffs(76, 0).addBox(-0.500F,0.000F,0.000F, 1.000F,8.000F,1.000F),
+                PartPose.offsetAndRotation(0.000F,-9.000F,3.000F,0.000F,0.000F,0.000F));
+        PartDefinition head = torso.addOrReplaceChild("head", CubeListBuilder.create().texOffs(80, 0).addBox(-3.000F,-7.000F,-3.500F, 6.000F,8.000F,6.000F),
+                PartPose.offsetAndRotation(0.000F,-11.000F,-1.000F,-0.450F,0.000F,0.000F));
+        PartDefinition ear_r = head.addOrReplaceChild("ear_r", CubeListBuilder.create().texOffs(104, 0).addBox(-1.000F,-2.000F,0.000F, 1.000F,3.000F,1.000F),
+                PartPose.offsetAndRotation(-3.000F,-4.000F,0.000F,0.000F,-0.400F,0.000F));
+        PartDefinition ear_l = head.addOrReplaceChild("ear_l", CubeListBuilder.create().texOffs(108, 0).addBox(0.000F,-2.000F,0.000F, 1.000F,3.000F,1.000F),
+                PartPose.offsetAndRotation(3.000F,-4.000F,0.000F,0.000F,0.400F,0.000F));
+        PartDefinition arm_r = torso.addOrReplaceChild("arm_r", CubeListBuilder.create().texOffs(112, 0).addBox(-1.000F,-1.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(-5.500F,-9.500F,0.000F,-0.500F,0.000F,0.750F));
+        PartDefinition fore_r = arm_r.addOrReplaceChild("fore_r", CubeListBuilder.create().texOffs(120, 0).addBox(-1.000F,0.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,9.000F,0.000F,-0.700F,0.000F,-0.350F));
+        PartDefinition hand_r = fore_r.addOrReplaceChild("hand_r", CubeListBuilder.create().texOffs(0, 14).addBox(-1.500F,0.000F,-1.000F, 3.000F,2.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,10.000F,0.000F,-0.200F,0.000F,0.000F));
+        PartDefinition claw_r0 = hand_r.addOrReplaceChild("claw_r0", CubeListBuilder.create().texOffs(10, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(-1.000F,2.000F,0.000F,-0.450F,0.000F,0.300F));
+        PartDefinition claw_r1 = hand_r.addOrReplaceChild("claw_r1", CubeListBuilder.create().texOffs(14, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(0.000F,2.000F,0.000F,-0.450F,0.000F,-0.000F));
+        PartDefinition claw_r2 = hand_r.addOrReplaceChild("claw_r2", CubeListBuilder.create().texOffs(18, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(1.000F,2.000F,0.000F,-0.450F,0.000F,-0.300F));
+        PartDefinition thigh_r = hips.addOrReplaceChild("thigh_r", CubeListBuilder.create().texOffs(22, 14).addBox(-1.500F,-1.000F,-1.500F, 3.000F,10.000F,3.000F),
+                PartPose.offsetAndRotation(-2.500F,0.000F,0.000F,-0.900F,0.000F,0.380F));
+        PartDefinition shin_r = thigh_r.addOrReplaceChild("shin_r", CubeListBuilder.create().texOffs(34, 14).addBox(-1.000F,0.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,9.000F,0.000F,1.450F,0.000F,-0.100F));
+        PartDefinition foot_r = shin_r.addOrReplaceChild("foot_r", CubeListBuilder.create().texOffs(42, 14).addBox(-1.500F,-1.000F,-4.000F, 3.000F,2.000F,5.000F),
+                PartPose.offsetAndRotation(0.000F,10.000F,0.000F,-0.550F,0.000F,-0.200F));
+        PartDefinition arm_l = torso.addOrReplaceChild("arm_l", CubeListBuilder.create().texOffs(58, 14).addBox(-1.000F,-1.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(5.500F,-9.500F,0.000F,-0.500F,0.000F,-0.750F));
+        PartDefinition fore_l = arm_l.addOrReplaceChild("fore_l", CubeListBuilder.create().texOffs(66, 14).addBox(-1.000F,0.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,9.000F,0.000F,-0.700F,0.000F,0.350F));
+        PartDefinition hand_l = fore_l.addOrReplaceChild("hand_l", CubeListBuilder.create().texOffs(74, 14).addBox(-1.500F,0.000F,-1.000F, 3.000F,2.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,10.000F,0.000F,-0.200F,0.000F,0.000F));
+        PartDefinition claw_l0 = hand_l.addOrReplaceChild("claw_l0", CubeListBuilder.create().texOffs(84, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(-1.000F,2.000F,0.000F,-0.450F,0.000F,0.300F));
+        PartDefinition claw_l1 = hand_l.addOrReplaceChild("claw_l1", CubeListBuilder.create().texOffs(88, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(0.000F,2.000F,0.000F,-0.450F,0.000F,-0.000F));
+        PartDefinition claw_l2 = hand_l.addOrReplaceChild("claw_l2", CubeListBuilder.create().texOffs(92, 14).addBox(-0.500F,0.000F,-0.500F, 1.000F,4.000F,1.000F),
+                PartPose.offsetAndRotation(1.000F,2.000F,0.000F,-0.450F,0.000F,-0.300F));
+        PartDefinition thigh_l = hips.addOrReplaceChild("thigh_l", CubeListBuilder.create().texOffs(96, 14).addBox(-1.500F,-1.000F,-1.500F, 3.000F,10.000F,3.000F),
+                PartPose.offsetAndRotation(2.500F,0.000F,0.000F,-0.550F,0.000F,-0.380F));
+        PartDefinition shin_l = thigh_l.addOrReplaceChild("shin_l", CubeListBuilder.create().texOffs(108, 14).addBox(-1.000F,0.000F,-1.000F, 2.000F,10.000F,2.000F),
+                PartPose.offsetAndRotation(0.000F,9.000F,0.000F,1.350F,0.000F,0.100F));
+        PartDefinition foot_l = shin_l.addOrReplaceChild("foot_l", CubeListBuilder.create().texOffs(0, 27).addBox(-1.500F,-1.000F,-4.000F, 3.000F,2.000F,5.000F),
+                PartPose.offsetAndRotation(0.000F,10.000F,0.000F,-0.800F,0.000F,0.200F));
+        return LayerDefinition.create(mesh, 128, 128);
+    }
+
+    @Override
+    public ModelPart root() { return root; }
+
+    @Override
+    public void setupAnim(StalkerEntity e, float swing, float amount, float age, float yaw, float pitch) {
+        root.getAllParts().forEach(ModelPart::resetPose);
+        head.yRot += yaw * Mth.DEG_TO_RAD;
+        head.xRot += pitch * Mth.DEG_TO_RAD;
+        head.zRot += Mth.sin(age * 0.07F) * 0.12F + (age % 90 < 4 ? 0.35F : 0); // twitch
+        torso.xRot += Mth.sin(age * 0.09F) * 0.03F;
+        float walk = Mth.cos(swing * 0.66F) * amount;
+        thighR.xRot += walk * 0.8F;
+        thighL.xRot -= walk * 0.8F;
+        armR.xRot -= walk * 0.6F;
+        armL.xRot += walk * 0.6F;
+        ModelPart hips = root.getChild("hips");
+        StalkerEntity.Mode mode = e.mode();
+        if (mode == StalkerEntity.Mode.PRAISE || mode == StalkerEntity.Mode.EAT) {
+            hips.y += 4;
+            thighR.xRot -= 0.6F; thighL.xRot -= 0.6F;
+        }
+        if (mode == StalkerEntity.Mode.PRAISE) {
+            float bow = (Mth.sin(age * 0.08F) + 1) / 2;
+            torso.xRot += bow * 0.9F;
+            armR.xRot = -3.0F + bow * 1.6F; armL.xRot = armR.xRot;
+        } else if (mode == StalkerEntity.Mode.EAT) {
+            float chew = Mth.sin(age * 0.5F);
+            torso.xRot += 0.8F + chew * 0.08F;
+            head.xRot += 0.3F + chew * 0.2F;
+            armR.xRot = -1.2F; armL.xRot = -1.2F + chew * 0.3F;
+        } else if (mode == StalkerEntity.Mode.DRAG) {
+            armR.xRot = 0.9F;
+        }
+        if (e.isGrabbing()) {
+            armR.xRot = -1.9F; armL.xRot = -1.9F;
+            armR.zRot = -0.15F; armL.zRot = 0.15F;
+            foreR.xRot = -0.3F; foreL.xRot = -0.3F;
+            float bite = Math.abs(Mth.sin(age * 0.7F));
+            torso.xRot += 0.15F + bite * 0.25F;
+            head.xRot += bite * 0.45F;
+        }
+    }
+}

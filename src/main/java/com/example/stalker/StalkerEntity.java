@@ -1,0 +1,349 @@
+package com.example.stalker;
+
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.network.syncher.*;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.*;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.*;
+import net.minecraft.world.entity.ai.attributes.AttributeSupplier;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Monster;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import org.joml.Vector3f;
+
+import java.util.Optional;
+import java.util.UUID;
+
+public class StalkerEntity extends Monster {
+    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE }
+
+    private static final EntityDataAccessor<Boolean> GRABBING =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> MODE =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
+    private static final EntityDataAccessor<Optional<UUID>> DISGUISE =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.OPTIONAL_UUID);
+
+    private ServerPlayer victim, target, musicFor;
+    private Corpse body, top, bottom;
+    private boolean ripper;
+    private int stared, modeTime, grabTime, soundTimer = 100, mimicTimer = 100;
+    private float healthAtGrab;
+    private Vec3 holdAt;
+
+    public StalkerEntity(EntityType<? extends Monster> type, Level level) {
+        super(type, level);
+    }
+
+    public static AttributeSupplier.Builder attributes() {
+        return Monster.createMonsterAttributes()
+                .add(Attributes.MAX_HEALTH, 60).add(Attributes.MOVEMENT_SPEED, 0.3)
+                .add(Attributes.FOLLOW_RANGE, 64);
+    }
+
+    public static boolean isNight(Level level) {
+        long t = level.getDayTime() % 24000;
+        return level.dimensionType().hasSkyLight() && t >= 13000 && t < 23000;
+    }
+
+    @Override
+    protected void defineSynchedData() {
+        super.defineSynchedData();
+        entityData.define(GRABBING, false);
+        entityData.define(MODE, 0);
+        entityData.define(DISGUISE, Optional.empty());
+    }
+
+    public boolean isGrabbing() { return entityData.get(GRABBING); }
+    public Mode mode() { return Mode.values()[entityData.get(MODE)]; }
+    public UUID disguise() { return entityData.get(DISGUISE).orElse(null); }
+
+    @Override
+    public boolean shouldBeSaved() { return false; }
+
+    public void setMode(Mode m) {
+        entityData.set(MODE, m.ordinal());
+        modeTime = stared = 0;
+    }
+
+    /** Wear another player's skin and name, and follow the target. */
+    public void mimicPlayer(ServerPlayer copied, ServerPlayer follow) {
+        entityData.set(DISGUISE, Optional.of(copied.getUUID()));
+        setCustomName(Component.literal(copied.getGameProfile().getName()));
+        setCustomNameVisible(true);
+        target = follow;
+        setMode(Mode.MIMIC);
+    }
+
+    public void useBody(Corpse corpse, Mode m) {
+        body = corpse;
+        setMode(m);
+    }
+
+    @Override
+    public void aiStep() {
+        super.aiStep();
+        if (level().isClientSide || !isAlive()) return;
+        if (!isNight(level())) { discard(); return; }
+        if (isGrabbing()) { grabTick(); return; }
+
+        Mode mode = mode();
+        ServerPlayer p = valid(target) ? target : (ServerPlayer) level().getNearestPlayer(getX(), getY(), getZ(), 64,
+                e -> e instanceof ServerPlayer s && valid(s));
+        if (p == null) { getNavigation().stop(); stopMusic(); return; }
+        modeTime++;
+        double dist = distanceTo(p);
+
+        switch (mode) {
+            case MIMIC -> mimicTick(p, dist);
+            case CHASE -> chaseTick(p, dist);
+            case PRAISE, EAT, DRAG -> ritualTick(mode, p, dist);
+            default -> stalkTick(mode, p, dist);
+        }
+    }
+
+    private boolean valid(ServerPlayer p) {
+        return p != null && p.isAlive() && !p.hasDisconnected() && p.level() == level()
+                && !p.isCreative() && !p.isSpectator();
+    }
+
+    private void mimicTick(ServerPlayer p, double dist) {
+        getLookControl().setLookAt(p, 40, 40);
+        setPose(p.isCrouching() ? Pose.CROUCHING : Pose.STANDING);
+        if (p.swinging) swing(InteractionHand.MAIN_HAND);
+        if (modeTime % 10 == 0) getNavigation().moveTo(p, p.isSprinting() ? 1.1 : 0.75);
+        if (p.getDeltaMovement().y > 0.2 && onGround()) getJumpControl().jump();
+        if (--mimicTimer <= 0) {
+            VoicePlugin.mimic(this, p.getUUID(), disguise());
+            mimicTimer = 160 + random.nextInt(200);
+        }
+        if (dist < 3.5 && hasLineOfSight(p) && modeTime > 60) reveal(p);
+        else if (modeTime > 2400) vanish();
+    }
+
+    /** The stolen skin tears away and the chase starts. */
+    private void reveal(ServerPlayer p) {
+        entityData.set(DISGUISE, Optional.empty());
+        setCustomName(null);
+        setCustomNameVisible(false);
+        setPose(Pose.STANDING);
+        blood(getX(), getY() + 1.2, getZ(), 150, 0.4);
+        play(SoundEvents.WOOL_BREAK, 2F);
+        play(SoundEvents.SLIME_SQUISH, 2F);
+        play(StalkerMod.GIGGLE.get(), 1.5F);
+        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 200));
+        startChase(p, true);
+    }
+
+    private void startChase(ServerPlayer p, boolean rips) {
+        target = p;
+        ripper = rips;
+        body = null;
+        setMode(Mode.CHASE);
+    }
+
+    private void chaseTick(ServerPlayer p, double dist) {
+        getLookControl().setLookAt(p, 60, 60);
+        if (modeTime == 1 || modeTime % 160 == 0) {
+            stopMusic();
+            musicFor = p;
+            p.playNotifySound(StalkerMod.CHASE.get(), SoundSource.RECORDS, 0.55F, 1F);
+        }
+        if (modeTime == 1 || modeTime % 8 == 0) getNavigation().moveTo(p, modeTime < 40 ? 0.6 : 1.1);
+        if (modeTime > 30 && dist < 2.3 && hasLineOfSight(p)) startGrab(p);
+        else if (modeTime > 800 || dist > 48) vanish();
+    }
+
+    private void ritualTick(Mode mode, ServerPlayer p, double dist) {
+        if (dist < 9 && hasLineOfSight(p)) {
+            play(StalkerMod.GIGGLE.get(), 1.5F);
+            startChase(p, false);
+            return;
+        }
+        if (body == null || body.isRemoved() || modeTime > 900) { vanish(); return; }
+        if (mode == Mode.DRAG) {
+            if (modeTime % 20 == 1) {
+                Vec3 away = position().subtract(p.position()).multiply(1, 0, 1).normalize();
+                getNavigation().moveTo(getX() + away.x * 10, getY(), getZ() + away.z * 10, 0.45);
+            }
+            Vec3 behind = Vec3.directionFromRotation(0, yBodyRot).scale(-1.1);
+            body.setPos(getX() + behind.x, getY(), getZ() + behind.z);
+            body.setYRot(yBodyRot);
+            if (modeTime % 30 == 0) play(SoundEvents.GRAVEL_STEP, 1F);
+        } else {
+            getNavigation().stop();
+            faceAt(body.getX(), body.getZ());
+            if (mode == Mode.EAT && modeTime % 25 == 0) {
+                play(SoundEvents.GENERIC_EAT, 1.5F);
+                blood(body.getX(), body.getY() + 0.3, body.getZ(), 12, 0.3);
+            }
+            if (mode == Mode.PRAISE && modeTime % 80 == 0) play(StalkerMod.WHISPER.get(), 2F);
+        }
+    }
+
+    private void stalkTick(Mode mode, ServerPlayer p, double dist) {
+        getLookControl().setLookAt(p, 60, 60);
+        if (dist < 2.3 && hasLineOfSight(p)) { ripper = false; startGrab(p); return; }
+        if (mode == Mode.WINDOW) {
+            // No line-of-sight test here: glass blocks that ray
+            getNavigation().stop();
+            faceAt(p.getX(), p.getZ());
+            if (modeTime % 60 == 20) play(SoundEvents.GLASS_HIT, 1.4F);
+            if (looking(p, 0.9)) stared++;
+            if (stared > 40 || modeTime > 400) vanish();
+        } else if (mode == Mode.TREE) {
+            getNavigation().stop();
+            faceAt(p.getX(), p.getZ());
+            if (looking(p, 0.9) && p.hasLineOfSight(this)) stared++;
+            if (stared > 30) vanish();
+            else if (dist < 8 || modeTime > 400) setMode(Mode.STALK);
+        } else if (looking(p, 0.6) && p.hasLineOfSight(this)) {
+            getNavigation().stop();
+            setDeltaMovement(0, getDeltaMovement().y, 0);
+            if (++stared > 60) vanish();
+        } else {
+            stared = 0;
+            if (modeTime % 10 == 0) getNavigation().moveTo(p, dist > 12 ? 1.2 : 0.85);
+        }
+        if (--soundTimer <= 0) {
+            play(random.nextBoolean() ? StalkerMod.WHISPER.get() : StalkerMod.BREATH.get(), 1.2F);
+            soundTimer = 160 + random.nextInt(240);
+        }
+        if (--mimicTimer <= 0) {
+            VoicePlugin.mimic(this, p.getUUID(), null);
+            mimicTimer = 300 + random.nextInt(500);
+        }
+    }
+
+    private void startGrab(ServerPlayer p) {
+        victim = p;
+        grabTime = 0;
+        healthAtGrab = getHealth();
+        entityData.set(GRABBING, true);
+        getNavigation().stop();
+        stopMusic();
+        p.stopRiding();
+        play(StalkerMod.GIGGLE.get(), 2F);
+    }
+
+    /** Head bite, or (after a disguise chase) a slow pull into two halves. Deal 10 damage early to escape. */
+    private void grabTick() {
+        boolean split = top != null;
+        if (!valid(victim) || (!split && healthAtGrab - getHealth() >= 10)) {
+            release();
+            setMode(Mode.STALK);
+            return;
+        }
+        grabTime++;
+        getNavigation().stop();
+        faceAt(victim.getX(), victim.getZ());
+        Vec3 front = Vec3.directionFromRotation(0, getYRot());
+        holdAt = new Vec3(getX() + front.x * 1.1, getY() + 0.35, getZ() + front.z * 1.1);
+        victim.connection.teleport(holdAt.x, holdAt.y, holdAt.z, getYRot() + 180, 0);
+        victim.setDeltaMovement(Vec3.ZERO);
+        if (grabTime == 25) victim.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120));
+
+        if (!ripper) {
+            if (grabTime == 25 || grabTime == 35 || grabTime == 45) crunch();
+            if (grabTime >= 50) kill();
+            return;
+        }
+        if (grabTime % 15 == 0 && grabTime < 50) play(SoundEvents.LEASH_KNOT_PLACE, 2F);
+        if (grabTime == 50) {
+            victim.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 80, 0, false, false));
+            top = Corpse.spawn((ServerLevel) level(), Corpse.Kind.TOP, holdAt, getYRot() + 180, victim.getUUID());
+            bottom = Corpse.spawn((ServerLevel) level(), Corpse.Kind.BOTTOM, holdAt, getYRot() + 180, victim.getUUID());
+            crunch();
+        }
+        if (grabTime > 50 && top != null && bottom != null) {
+            double gap = (grabTime - 50) * 0.012;
+            top.setPos(holdAt.x, holdAt.y + gap, holdAt.z);
+            bottom.setPos(holdAt.x, holdAt.y - Math.min(gap, 0.3), holdAt.z);
+            if (grabTime % 8 == 0) {
+                play(SoundEvents.SLIME_SQUISH, 1.5F);
+                blood(holdAt.x, holdAt.y + 0.8, holdAt.z, 30, 0.2);
+            }
+        }
+        if (grabTime >= 110) kill();
+    }
+
+    private void crunch() {
+        play(SoundEvents.PLAYER_ATTACK_CRIT, 2F);
+        play(SoundEvents.SKELETON_HURT, 1.5F);
+        blood(victim.getX(), victim.getEyeY(), victim.getZ(), 40, 0.25);
+    }
+
+    private void kill() {
+        ServerPlayer p = victim;
+        if (top != null) top.setPos(top.getX(), getY(), top.getZ());
+        if (bottom != null) bottom.setPos(bottom.getX(), getY(), bottom.getZ());
+        release();
+        p.hurt(damageSources().mobAttack(this), Float.MAX_VALUE);
+        vanish();
+    }
+
+    private void release() {
+        entityData.set(GRABBING, false);
+        victim = null;
+    }
+
+    private void blood(double x, double y, double z, int count, double spread) {
+        ((ServerLevel) level()).sendParticles(new DustParticleOptions(new Vector3f(0.45F, 0, 0), 1.6F),
+                x, y, z, count, spread, spread, spread, 0);
+    }
+
+    private void stopMusic() {
+        if (musicFor != null && !musicFor.hasDisconnected()) {
+            musicFor.connection.send(new ClientboundStopSoundPacket(
+                    new ResourceLocation(StalkerMod.ID, "chase"), SoundSource.RECORDS));
+        }
+        musicFor = null;
+    }
+
+    @Override
+    public void remove(RemovalReason reason) {
+        if (!level().isClientSide) stopMusic();
+        super.remove(reason);
+    }
+
+    @Override
+    public boolean hurt(DamageSource source, float amount) {
+        boolean hit = super.hurt(source, amount);
+        if (hit && !level().isClientSide && isAlive() && !isGrabbing()
+                && source.getEntity() instanceof ServerPlayer p && valid(p)) {
+            if (mode() == Mode.MIMIC) reveal(p);
+            else if (mode() != Mode.CHASE) startChase(p, false);
+        }
+        return hit;
+    }
+
+    private void faceAt(double x, double z) {
+        float yaw = (float) Math.toDegrees(Math.atan2(z - getZ(), x - getX())) - 90;
+        setYRot(yaw);
+        setYBodyRot(yaw);
+        setYHeadRot(yaw);
+    }
+
+    private boolean looking(ServerPlayer p, double threshold) {
+        Vec3 toMe = getEyePosition().subtract(p.getEyePosition()).normalize();
+        return p.getViewVector(1).normalize().dot(toMe) > threshold;
+    }
+
+    private void vanish() {
+        play(StalkerMod.GIGGLE.get(), 1F);
+        discard();
+    }
+
+    private void play(SoundEvent s, float volume) {
+        level().playSound(null, getX(), getY(), getZ(), s, SoundSource.HOSTILE, volume, 0.8F + random.nextFloat() * 0.3F);
+    }
+}

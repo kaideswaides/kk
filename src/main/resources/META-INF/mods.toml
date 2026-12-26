@@ -1,0 +1,13 @@
+modLoader="javafml"
+loaderVersion="[47,)"
+license="All Rights Reserved"
+[[mods]]
+modId="stalker"
+version="1.2.0"
+displayName="The Stalker"
+[[dependencies.stalker]]
+modId="voicechat"
+mandatory=true
+versionRange="[1.20.1-2.5.0,)"
+ordering="AFTER"
+side="BOTH"

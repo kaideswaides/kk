@@ -1,0 +1,1 @@
+{"whisper": {"sounds": ["stalker:whisper"], "subtitle": "subtitles.stalker.whisper"}, "breath": {"sounds": ["stalker:breath"], "subtitle": "subtitles.stalker.breath"}, "giggle": {"sounds": ["stalker:giggle"], "subtitle": "subtitles.stalker.giggle"}, "chase": {"sounds": [{"name": "stalker:chase", "stream": true}], "subtitle": "subtitles.stalker.chase"}}
