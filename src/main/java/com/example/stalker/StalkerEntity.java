@@ -254,7 +254,7 @@ public class StalkerEntity extends Monster {
 
         if (!ripper) {
             if (grabTime == 25 || grabTime == 35 || grabTime == 45) crunch();
-            if (grabTime >= 50) kill();
+                if (grabTime >= 50) killVictim();
             return;
         }
         if (grabTime % 15 == 0 && grabTime < 50) play(SoundEvents.LEASH_KNOT_PLACE, 2F);
@@ -273,7 +273,7 @@ public class StalkerEntity extends Monster {
                 blood(holdAt.x, holdAt.y + 0.8, holdAt.z, 30, 0.2);
             }
         }
-        if (grabTime >= 110) kill();
+        if (grabTime >= 110) killVictim();
     }
 
     private void crunch() {
@@ -282,7 +282,7 @@ public class StalkerEntity extends Monster {
         blood(victim.getX(), victim.getEyeY(), victim.getZ(), 40, 0.25);
     }
 
-    private void kill() {
+    private void killVictim() {
         ServerPlayer p = victim;
         if (top != null) top.setPos(top.getX(), getY(), top.getZ());
         if (bottom != null) bottom.setPos(bottom.getX(), getY(), bottom.getZ());
