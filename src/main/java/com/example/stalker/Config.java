@@ -8,8 +8,8 @@ import java.util.Map;
 /** config/stalker-common.toml */
 public class Config {
     private static final ForgeConfigSpec.Builder B = new ForgeConfigSpec.Builder();
-    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS;
-    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE;
+    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES;
+    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE;
     public static final ForgeConfigSpec.BooleanValue ROUNDED;
     private static final Map<String, ForgeConfigSpec.IntValue> WEIGHTS = new HashMap<>();
     public static final ForgeConfigSpec SPEC;
@@ -22,6 +22,8 @@ public class Config {
         DAY_EVENTS = B.comment("Animal disguises per player per day").defineInRange("disguisesPerDay", 1, 0, 5);
         DAY_CHANCE = B.comment("Chance every 10 seconds that the day disguise appears").defineInRange("dayChance", 0.08, 0.0, 1.0);
         PILE_CHANCE = B.comment("Chance every 10 seconds at night of a corpse pile").defineInRange("corpsePileChance", 0.02, 0.0, 1.0);
+        HOUSE_CHANCE = B.comment("Chance every 10 seconds outdoors that the abandoned house appears").defineInRange("houseChance", 0.004, 0.0, 1.0);
+        MAX_HOUSES = B.comment("Most houses per world").defineInRange("maxHouses", 1, 0, 20);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
         for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "behind", "window", "door", "mine"}) {
             WEIGHTS.put(name, B.defineInRange(name, 10, 0, 100));

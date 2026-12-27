@@ -32,6 +32,8 @@ public class Director {
         ServerLevel level = p.serverLevel();
         if (p.isCreative() || p.isSpectator() || p.isSleeping() || level.getDifficulty() == Difficulty.PEACEFUL
                 || !level.dimensionType().hasSkyLight()) return;
+        if (p.getRandom().nextDouble() < Config.HOUSE_CHANCE.get() && level.dimension() == Level.OVERWORLD
+                && level.canSeeSky(BlockPos.containing(p.getEyePosition())) && House.allowed(level)) House.tryBuild(level, p);
         long time = level.getDayTime() % 24000, day = level.getDayTime() / 24000 + 1;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
 
@@ -85,7 +87,7 @@ public class Director {
         EntityType<?>[] types = {EntityType.VILLAGER, EntityType.PIG, EntityType.COW, EntityType.SHEEP, EntityType.CHICKEN};
         if (!(types[p.getRandom().nextInt(types.length)].spawn(level, BlockPos.containing(at), MobSpawnType.EVENT) instanceof Mob m))
             return false;
-        m.getPersistentData().putBoolean(Animals.TAG, true);
+        Animals.mark(m);
         m.setPersistenceRequired();
         return true;
     }
@@ -102,9 +104,10 @@ public class Director {
             case "mine" -> mine(level, p);
             case "pile" -> pile(level, p) != null;
             case "animal" -> animal(level, p);
+            case "house" -> House.tryBuild(level, p);
             default -> behind(level, p);
         };
-        if (ok && !name.equals("pile") && !name.equals("animal")) scream(level, p); // animals scream on emerging
+        if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")) scream(level, p); // animals scream on emerging
         return ok;
     }
 

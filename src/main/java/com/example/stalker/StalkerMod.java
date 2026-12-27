@@ -35,7 +35,7 @@ public class StalkerMod {
                     .sized(0.7F, 2.2F).clientTrackingRange(10).build("stalker"));
     public static final RegistryObject<EntityType<Corpse>> CORPSE = ENTITIES.register("corpse",
             () -> EntityType.Builder.<Corpse>of(Corpse::new, MobCategory.MISC)
-                    .sized(1.6F, 0.6F).clientTrackingRange(8).build("corpse"));
+                    .sized(1.6F, 0.6F).clientTrackingRange(8).updateInterval(1).build("corpse"));
     static final RegistryObject<Item> EGG = ITEMS.register("stalker_spawn_egg",
             () -> new ForgeSpawnEggItem(STALKER, 0x111111, 0x8B0000, new Item.Properties()));
 
@@ -68,7 +68,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal", "house"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")

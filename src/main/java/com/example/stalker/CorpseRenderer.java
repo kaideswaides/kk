@@ -73,6 +73,28 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
             pose.popPose();
             return;
         }
+        if (kind == Corpse.Kind.HEAD || kind == Corpse.Kind.HEADLESS) {
+            boolean only = kind == Corpse.Kind.HEAD;
+            model.head.visible = model.hat.visible = only;
+            model.body.visible = model.jacket.visible = !only;
+            model.leftArm.visible = model.rightArm.visible = model.leftSleeve.visible = model.rightSleeve.visible = !only;
+            model.leftLeg.visible = model.rightLeg.visible = model.leftPants.visible = model.rightPants.visible = !only;
+            for (var part : new net.minecraft.client.model.geom.ModelPart[]{model.head, model.hat, model.leftArm,
+                    model.rightArm, model.leftLeg, model.rightLeg, model.leftSleeve, model.rightSleeve,
+                    model.leftPants, model.rightPants}) part.resetPose();
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
+            if (only) pose.mulPose(Axis.ZP.rotationDegrees(70)); // lies on its cheek
+            pose.scale(-SIZE, -SIZE, SIZE);
+            pose.translate(0, only ? 0.25F : -1.5F, 0); // a head is centred on the entity
+            model.renderToBuffer(pose, buffer.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(c))),
+                    light, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            model.renderToBuffer(pose, buffer.getBuffer(RenderType.entityTranslucent(GORE)),
+                    light, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            pose.popPose();
+            return;
+        }
+        if (kind == Corpse.Kind.NECK_BODY) pool(pose, buffer, light, 1.35F, lift);
         if (kind == Corpse.Kind.BODY) pool(pose, buffer, light, 1.35F, lift);
         if (kind == Corpse.Kind.PILE) pool(pose, buffer, light, 2.3F, lift);
         boolean upper = kind != Corpse.Kind.BOTTOM, lower = kind != Corpse.Kind.TOP;
@@ -93,6 +115,7 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
                 model.leftSleeve.copyFrom(model.leftArm); model.rightSleeve.copyFrom(model.rightArm);
                 model.leftPants.copyFrom(model.leftLeg);  model.rightPants.copyFrom(model.rightLeg);
             }
+            model.head.visible = model.hat.visible = upper && kind != Corpse.Kind.NECK_BODY;
             pose.pushPose();
             pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
             if (!half) {

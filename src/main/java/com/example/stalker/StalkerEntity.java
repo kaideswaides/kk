@@ -35,6 +35,8 @@ public class StalkerEntity extends Monster {
 
     private static final EntityDataAccessor<Boolean> GRABBING =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> CARRYING =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
     private static final EntityDataAccessor<Integer> MODE =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Optional<UUID>> DISGUISE =
@@ -69,6 +71,7 @@ public class StalkerEntity extends Monster {
         super.defineSynchedData();
         entityData.define(GRABBING, false);
         entityData.define(MODE, 0);
+        entityData.define(CARRYING, false);
         entityData.define(DISGUISE, Optional.empty());
     }
 
@@ -89,12 +92,17 @@ public class StalkerEntity extends Monster {
     }
 
     /** Client side: when the current behaviour began, for animation timing. */
-    int modeStart;
+    int modeStart, grabStart;
+    private Vec3 carryFrom;
+    private Corpse head, headless;
+
+    public boolean isCarrying() { return entityData.get(CARRYING); }
 
     @Override
     public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
         super.onSyncedDataUpdated(key);
         if (MODE.equals(key)) modeStart = tickCount;
+        if (GRABBING.equals(key) || CARRYING.equals(key)) grabStart = tickCount;
     }
 
     @Override
@@ -166,70 +174,38 @@ public class StalkerEntity extends Monster {
                 && !p.isCreative() && !p.isSpectator();
     }
 
-    private enum Act { APPROACH, GREET, WANDER, SWING, HOP, STARE }
-    private Act act = Act.APPROACH;
-    private int actTime = 100;
+    private boolean rushing;
 
-    /** Behaves like a friendly player with ideas of its own. Get within 3 blocks and it drops the act. */
+    /** Walks up like a friend, waves by crouching, edges closer, then breaks into a sprint. */
     private void mimicTick(ServerPlayer p, double dist) {
-        if (dist < 3 && modeTime > 60 && hasLineOfSight(p)) { reveal(p); return; }
-        if (modeTime > 1800) { // tired of waiting: walks right up
+        getLookControl().setLookAt(p, 60, 60);
+        if (rushing) {
             setPose(Pose.STANDING);
-            getLookControl().setLookAt(p, 40, 40);
-            if (modeTime % 10 == 0) getNavigation().moveTo(p, 1.0);
-            if (modeTime > 2600) vanish();
+            setSprinting(true);
+            if (modeTime % 5 == 0) getNavigation().moveTo(p, 1.38);
+            if (dist < 2.5 && hasLineOfSight(p)) reveal(p);
+            else if (modeTime > 1200) vanish();
             return;
         }
-        actTime--;
-        if (act == Act.APPROACH && dist < 7) actTime = 0;
-        if (actTime <= 0) {
-            Act previous = act;
-            act = dist > 14 ? Act.APPROACH
-                    : previous == Act.APPROACH ? Act.GREET : Act.values()[random.nextInt(Act.values().length)];
-            actTime = switch (act) {
-                case APPROACH -> 160;
-                case GREET -> 40 + random.nextInt(30);
-                case WANDER -> 60 + random.nextInt(60);
-                case STARE -> 30 + random.nextInt(50);
-                default -> 25 + random.nextInt(25);
-            };
-            setPose(Pose.STANDING);
+        if (dist < 3 && modeTime > 40 && hasLineOfSight(p)) { reveal(p); return; }
+        boolean waving = modeTime % 100 < 30 && dist < 12;
+        setPose(waving && modeTime / 4 % 2 == 0 ? Pose.CROUCHING : Pose.STANDING);
+        if (waving || dist < 5) {
             getNavigation().stop();
-            if (act == Act.WANDER || act == Act.HOP) {
-                getNavigation().moveTo(p.getX() + random.nextInt(17) - 8, p.getY(), p.getZ() + random.nextInt(17) - 8, 0.9);
-            }
-            if (random.nextInt(3) == 0) holdRandomItem();
+            faceAt(p.getX(), p.getZ());
+        } else if (modeTime % 10 == 0) {
+            getNavigation().moveTo(p, 0.9);
         }
-        switch (act) {
-            case APPROACH -> {
-                getLookControl().setLookAt(p, 40, 40);
-                if (dist > 5.5 && actTime % 10 == 0) getNavigation().moveTo(p, 0.9);
-                if (dist <= 5.5) getNavigation().stop();
-            }
-            case GREET -> { // crouch, stand, crouch: "I'm friendly"
-                faceAt(p.getX(), p.getZ());
-                getLookControl().setLookAt(p, 60, 60);
-                setPose(actTime / 4 % 2 == 0 ? Pose.CROUCHING : Pose.STANDING);
-            }
-            case STARE -> {
-                faceAt(p.getX(), p.getZ());
-                getLookControl().setLookAt(p, 60, 60);
-            }
-            case SWING -> {
-                if (actTime % 6 == 0) swing(InteractionHand.MAIN_HAND);
-                if (actTime % 18 == 0) faceAt(getX() + random.nextInt(9) - 4, getZ() + random.nextInt(9) - 4);
-            }
-            case HOP -> {
-                if (onGround() && random.nextInt(6) == 0) getJumpControl().jump();
-                if (random.nextInt(14) == 0) swing(InteractionHand.MAIN_HAND);
-            }
-            case WANDER -> {
-                if (onGround() && random.nextInt(40) == 0) getJumpControl().jump();
-            }
-        }
+        if (modeTime % 37 == 0) swing(InteractionHand.MAIN_HAND);
+        if (modeTime % 53 == 0 && onGround()) getJumpControl().jump();
         if (--mimicTimer <= 0) {
             VoicePlugin.mimic(this, p.getUUID(), disguise());
             mimicTimer = 160 + random.nextInt(200);
+        }
+        // had enough of pretending: after being close for a while, or after 30 seconds
+        if ((dist < 8 && ++stared > 140) || modeTime > 600) {
+            rushing = true;
+            modeTime = 0;
         }
     }
 
@@ -243,6 +219,7 @@ public class StalkerEntity extends Monster {
     /** The stolen skin tears away and the chase starts. */
     private void reveal(ServerPlayer p) {
         entityData.set(DISGUISE, Optional.empty());
+        setSprinting(false);
         setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         setCustomName(null);
         setCustomNameVisible(false);
@@ -317,6 +294,14 @@ public class StalkerEntity extends Monster {
         if (modeTime == 90) {
             entityData.set(MODE, Mode.REACH.ordinal());
             play(StalkerMod.BREATH.get(), 2F);
+        }
+        if (mode() == Mode.REACH && p.position().distanceTo(Vec3.atBottomCenterOf(doorPos)) < 2.4) {
+            ripper = false;
+            startGrab(p);
+            carryFrom = position();
+            entityData.set(CARRYING, true);
+            setMode(Mode.STALK);
+            return;
         }
         if (modeTime == 135) entityData.set(MODE, Mode.DOOR.ordinal());
         if (modeTime >= 140) {
@@ -422,20 +407,17 @@ public class StalkerEntity extends Monster {
             setMode(Mode.STALK);
             return;
         }
+        if (carryFrom != null) { carryTick(); return; }
         grabTime++;
         getNavigation().stop();
-        faceAt(victim.getX(), victim.getZ());
+        if (grabTime < 36 || ripper) faceAt(victim.getX(), victim.getZ());
         Vec3 front = Vec3.directionFromRotation(0, getYRot());
-        holdAt = new Vec3(getX() + front.x * 1.1, getY() + 0.35, getZ() + front.z * 1.1);
+        double reach = ripper ? 1.1 : 0.75;
+        holdAt = new Vec3(getX() + front.x * reach, getY() + (ripper ? 0.35 : 0.1), getZ() + front.z * reach);
         victim.connection.teleport(holdAt.x, holdAt.y, holdAt.z, getYRot() + 180, 0);
         victim.setDeltaMovement(Vec3.ZERO);
         if (grabTime == 25) victim.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 120));
-
-        if (!ripper) {
-            if (grabTime == 25 || grabTime == 35 || grabTime == 45) crunch();
-                if (grabTime >= 50) killVictim();
-            return;
-        }
+        if (!ripper) { biteTick(front); return; }
         if (grabTime % 15 == 0 && grabTime < 50) play(SoundEvents.LEASH_KNOT_PLACE, 2F);
         if (grabTime == 50) {
             victim.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 80, 0, false, false));
@@ -455,6 +437,61 @@ public class StalkerEntity extends Monster {
         if (grabTime >= 110) killVictim();
     }
 
+    private void carryTick() {
+        grabTime++;
+        double gone = position().subtract(carryFrom).multiply(1, 0, 1).length();
+        if (gone >= 50 || grabTime > 240) { // far enough: stop and feed
+            carryFrom = null;
+            grabTime = 0;
+            entityData.set(CARRYING, false);
+            return;
+        }
+        if (grabTime % 10 == 1) {
+            Vec3 away = position().subtract(carryFrom).multiply(1, 0, 1);
+            if (away.length() < 2) away = position().subtract(victim.position()).multiply(1, 0, 1);
+            Vec3 to = position().add(away.normalize().scale(12));
+            if (!getNavigation().moveTo(to.x, to.y, to.z, 1.25)) { // blocked: veer off sideways
+                getNavigation().moveTo(getX() + random.nextInt(17) - 8, getY(), getZ() + random.nextInt(17) - 8, 1.25);
+            }
+        }
+        Vec3 front = Vec3.directionFromRotation(0, yBodyRot);
+        victim.connection.teleport(getX() + front.x * 0.8, getY() + 0.4, getZ() + front.z * 0.8, yBodyRot + 180, 0);
+        victim.setDeltaMovement(Vec3.ZERO);
+    }
+
+    /** Chomp at 36, spit the head out at 60, drop the body at 80. */
+    private void biteTick(Vec3 front) {
+        ServerLevel level = (ServerLevel) level();
+        Vec3 mouth = position().add(front.x * 0.45, 1.7, front.z * 0.45);
+        if (grabTime == 36) {
+            crunch();
+            blood(mouth.x, mouth.y, mouth.z, 120, 0.3);
+            victim.addEffect(new MobEffectInstance(MobEffects.INVISIBILITY, 80, 0, false, false));
+            headless = Corpse.spawn(level, Corpse.Kind.HEADLESS, holdAt, getYRot() + 180, victim.getUUID());
+            head = Corpse.spawn(level, Corpse.Kind.HEAD, mouth, getYRot() + 180, victim.getUUID());
+        }
+        if (grabTime > 36 && grabTime < 60 && grabTime % 6 == 0) blood(holdAt.x, holdAt.y + 1.4, holdAt.z, 25, 0.1);
+        if (grabTime == 60) play(SoundEvents.LLAMA_SPIT, 2F);
+        if (grabTime > 60 && head != null) { // the head arcs through the air and lands
+            double t = grabTime - 60;
+            double y = Math.max(getY() + 0.27, mouth.y + 0.12 * t - 0.016 * t * t);
+            boolean flying = y > getY() + 0.28;
+            if (flying) head.setPos(mouth.x + front.x * 0.14 * t, y, mouth.z + front.z * 0.14 * t);
+            else if (head.getY() != y) {
+                head.setPos(head.getX(), y, head.getZ());
+                play(SoundEvents.SLIME_SQUISH_SMALL, 2F);
+                Corpse.spawn(level, Corpse.Kind.BLOOD, new Vec3(head.getX(), getY(), head.getZ()), 0, null);
+            }
+        }
+        if (grabTime >= 80) {
+            if (headless != null) {
+                Corpse.spawn(level, Corpse.Kind.NECK_BODY, position().add(front.scale(1.9)), getYRot(), victim.getUUID());
+                headless.discard();
+            }
+            killVictim();
+        }
+    }
+
     private void crunch() {
         play(SoundEvents.PLAYER_ATTACK_CRIT, 2F);
         play(SoundEvents.SKELETON_HURT, 1.5F);
@@ -472,6 +509,8 @@ public class StalkerEntity extends Monster {
 
     private void release() {
         entityData.set(GRABBING, false);
+        entityData.set(CARRYING, false);
+        carryFrom = null;
         victim = null;
     }
 
@@ -490,6 +529,7 @@ public class StalkerEntity extends Monster {
 
     @Override
     public void remove(RemovalReason reason) {
+        if (!level().isClientSide && headless != null) headless.discard();
         if (!level().isClientSide) stopMusic();
         super.remove(reason);
     }

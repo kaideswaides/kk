@@ -43,10 +43,44 @@ class RoundMesh {
         UV.put("foot_l0", new int[]{0, 27});
     }
 
+    static float jaw; // how far the mouth is open, set by the model before drawing
+
+    private static final float[] HEAD = load();
+
+    private static float[] load() {
+        try (var in = new java.io.DataInputStream(RoundMesh.class.getResourceAsStream("/assets/stalker/head.bin"))) {
+            float[] data = new float[in.readInt() * 9];
+            for (int i = 0; i < data.length; i++) data[i] = in.readFloat();
+            return data;
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    /** x, y, z, u, v, normal, jaw weight per vertex; jaw vertices swing about a hinge under the cheeks. */
+    private static void head(PoseStack.Pose pose, VertexConsumer out, int light, int overlay,
+                             float r, float g, float b, float a) {
+        for (int i = 0; i < HEAD.length; i += 9) {
+            float x = HEAD[i], y = HEAD[i + 1], z = HEAD[i + 2];
+            float open = jaw * HEAD[i + 8];
+            if (open != 0) {
+                float cos = (float) Math.cos(open), sin = (float) Math.sin(open);
+                float dy = y + 2, dz = z + 0.5F;
+                y = -2 + cos * dy - sin * dz;
+                z = -0.5F + sin * dy + cos * dz;
+            }
+            Vector4f at = pose.pose().transform(new Vector4f(x / 16, y / 16, z / 16, 1));
+            Vector3f n = pose.normal().transform(new Vector3f(HEAD[i + 5], HEAD[i + 6], HEAD[i + 7]));
+            out.vertex(at.x(), at.y(), at.z(), r, g, b, a, HEAD[i + 3], HEAD[i + 4], overlay, light, n.x(), n.y(), n.z());
+        }
+    }
+
     static void render(ModelPart root, PoseStack stack, VertexConsumer out, int light, int overlay,
                        float r, float g, float b, float a) {
         root.visit(stack, (pose, path, index, cube) -> {
             String name = path.substring(path.lastIndexOf('/') + 1);
+            if (name.startsWith("ear")) return;
+            if (name.equals("head")) { head(pose, out, light, overlay, r, g, b, a); return; }
             int[] uv = UV.get(name + index);
             if (uv == null) return;
             float w = cube.maxX - cube.minX, h = cube.maxY - cube.minY, d = cube.maxZ - cube.minZ;

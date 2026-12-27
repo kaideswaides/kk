@@ -195,13 +195,26 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
                 hand.getChild("claw_" + side + i).xRot += Mth.sin(age * 0.3F + i * 1.3F) * 0.3F;
             }
         }
-        if (e.isGrabbing()) {
-            armR.xRot = -1.9F; armL.xRot = -1.9F;
-            armR.zRot = -0.15F; armL.zRot = 0.15F;
-            foreR.xRot = -0.3F; foreL.xRot = -0.3F;
-            float bite = Math.abs(Mth.sin(age * 0.7F));
-            torso.xRot += 0.15F + bite * 0.25F;
-            head.xRot += bite * 0.45F;
+        RoundMesh.jaw = mode == StalkerEntity.Mode.CHASE ? 0.45F + Mth.sin(age * 0.9F) * 0.15F
+                : mode == StalkerEntity.Mode.EAT ? Math.abs(Mth.sin(age * 0.45F)) * 0.5F : 0.04F;
+        if (e.isGrabbing() && !e.isCarrying()) {
+            // stands tall, lifts the victim's head to its mouth, rears back, chomps, then spits
+            float t = age - e.grabStart;
+            hips.y = 9.1F; torso.zRot = 0; torso.yRot = 0; head.zRot = 0; head.yRot = 0;
+            thighR.xRot = -0.9F; thighL.xRot = -0.55F; shinR.xRot = 1.45F; shinL.xRot = 1.35F;
+            float rear = Mth.clamp((t - 18) / 14F, 0, 1) - Mth.clamp((t - 33) / 3F, 0, 1);
+            float toss = Mth.clamp((t - 40) / 8F, 0, 1) - Mth.clamp((t - 58) / 3F, 0, 1);
+            torso.xRot = 0.2F - rear * 0.2F - toss * 0.25F;
+            head.xRot = -0.2F - rear * 0.45F - toss * 0.55F + (t > 58 && t < 68 ? 0.6F : 0);
+            head.zRot = t > 36 && t < 58 ? Mth.sin(age * 1.6F) * 0.35F : 0; // worries it loose
+            armR.xRot = armL.xRot = -1.5F; armR.zRot = -0.05F; armL.zRot = 0.05F;
+            foreR.xRot = foreL.xRot = -0.5F;
+            RoundMesh.jaw = t < 18 ? 0.1F : t < 34 ? Math.min(1.1F, (t - 18) * 0.09F)
+                    : t < 37 ? 0.15F : t < 58 ? 0.4F : t < 68 ? 1.0F : 0.1F;
+        } else if (e.isCarrying()) {
+            armR.xRot = armL.xRot = -1.35F; armR.zRot = -0.1F; armL.zRot = 0.1F;
+            foreR.xRot = foreL.xRot = -0.4F;
+            RoundMesh.jaw = 0.5F;
         }
     }
 }

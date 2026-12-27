@@ -23,6 +23,19 @@ public class ClientSetup {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(new ResourceLocation(StalkerMod.ID, "stalker"), "main");
 
     @SubscribeEvent
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    public static void faces(EntityRenderersEvent.AddLayers e) {
+        net.minecraft.world.entity.EntityType[] types = {net.minecraft.world.entity.EntityType.VILLAGER,
+                net.minecraft.world.entity.EntityType.PIG, net.minecraft.world.entity.EntityType.COW,
+                net.minecraft.world.entity.EntityType.SHEEP, net.minecraft.world.entity.EntityType.CHICKEN};
+        String[] names = {"villager", "pig", "cow", "sheep", "chicken"};
+        for (int i = 0; i < types.length; i++) {
+            net.minecraft.client.renderer.entity.LivingEntityRenderer renderer = e.getRenderer(types[i]);
+            if (renderer != null) renderer.addLayer(new AnimalFace(renderer, names[i]));
+        }
+    }
+
+    @SubscribeEvent
     public static void layers(EntityRenderersEvent.RegisterLayerDefinitions e) {
         e.registerLayerDefinition(LAYER, StalkerModel::createLayer);
     }
