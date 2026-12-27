@@ -485,7 +485,7 @@ public class StalkerEntity extends Monster {
     private void carryTick() {
         grabTime++;
         double gone = position().subtract(carryFrom).multiply(1, 0, 1).length();
-        Vec3 step = gone >= 50 || grabTime > 200 ? null : nextStep();
+        Vec3 step = gone >= 50 || grabTime > 200 ? null : runStep();
         if (step == null) { // far enough (or boxed in): stop and feed
             carryFrom = null;
             grabTime = 0;
@@ -501,7 +501,7 @@ public class StalkerEntity extends Monster {
         victim.setDeltaMovement(Vec3.ZERO);
     }
 
-    private Vec3 nextStep() {
+    private Vec3 runStep() {
         // one side is always tried first, so it follows a wall instead of dithering
         for (int turn : new int[]{0, 25, 50, 75, 100, -25, -50, -75, -100}) {
             Vec3 d = runDir.yRot((float) Math.toRadians(turn));
