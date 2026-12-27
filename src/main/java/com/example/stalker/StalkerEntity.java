@@ -23,6 +23,9 @@ import net.minecraft.world.entity.monster.Monster;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.Vec3;
 import org.joml.Vector3f;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 import java.util.Optional;
 import java.util.UUID;
@@ -73,6 +76,15 @@ public class StalkerEntity extends Monster {
     public Mode mode() { return Mode.values()[entityData.get(MODE)]; }
     public UUID disguise() { return entityData.get(DISGUISE).orElse(null); }
 
+    /** Client side: when the current behaviour began, for animation timing. */
+    int modeStart;
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> key) {
+        super.onSyncedDataUpdated(key);
+        if (MODE.equals(key)) modeStart = tickCount;
+    }
+
     @Override
     public boolean shouldBeSaved() { return false; }
 
@@ -89,6 +101,7 @@ public class StalkerEntity extends Monster {
         setCustomNameVisible(true);
         target = follow;
         setMode(Mode.MIMIC);
+        holdRandomItem();
     }
 
     public void knockAt(BlockPos door) {
@@ -98,7 +111,9 @@ public class StalkerEntity extends Monster {
 
     private void dropBody() {
         Vec3 f = Vec3.directionFromRotation(0, yBodyRot);
-        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().add(f.scale(1.9)), yBodyRot, null);
+        // same skin, and the feet stay where its hands were
+        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().add(f.scale(2.15)), yBodyRot, null)
+                .setSeed(getId());
     }
 
     public void useBody(Corpse corpse, Mode m) {
@@ -110,7 +125,11 @@ public class StalkerEntity extends Monster {
     public void aiStep() {
         super.aiStep();
         if (level().isClientSide || !isAlive()) return;
-        if (!isNight(level())) { discard(); return; }
+        if (!isNight(level())) {
+            if (mode() == Mode.DRAG) dropBody();
+            discard();
+            return;
+        }
         if (isGrabbing()) { grabTick(); return; }
 
         Mode mode = mode();
@@ -135,23 +154,84 @@ public class StalkerEntity extends Monster {
                 && !p.isCreative() && !p.isSpectator();
     }
 
+    private enum Act { APPROACH, GREET, WANDER, SWING, HOP, STARE }
+    private Act act = Act.APPROACH;
+    private int actTime = 100;
+
+    /** Behaves like a friendly player with ideas of its own. Get within 3 blocks and it drops the act. */
     private void mimicTick(ServerPlayer p, double dist) {
-        getLookControl().setLookAt(p, 40, 40);
-        setPose(p.isCrouching() ? Pose.CROUCHING : Pose.STANDING);
-        if (p.swinging) swing(InteractionHand.MAIN_HAND);
-        if (modeTime % 10 == 0) getNavigation().moveTo(p, p.isSprinting() ? 1.1 : 0.75);
-        if (p.getDeltaMovement().y > 0.2 && onGround()) getJumpControl().jump();
+        if (dist < 3 && modeTime > 60 && hasLineOfSight(p)) { reveal(p); return; }
+        if (modeTime > 1800) { // tired of waiting: walks right up
+            setPose(Pose.STANDING);
+            getLookControl().setLookAt(p, 40, 40);
+            if (modeTime % 10 == 0) getNavigation().moveTo(p, 1.0);
+            if (modeTime > 2600) vanish();
+            return;
+        }
+        actTime--;
+        if (act == Act.APPROACH && dist < 7) actTime = 0;
+        if (actTime <= 0) {
+            Act previous = act;
+            act = dist > 14 ? Act.APPROACH
+                    : previous == Act.APPROACH ? Act.GREET : Act.values()[random.nextInt(Act.values().length)];
+            actTime = switch (act) {
+                case APPROACH -> 160;
+                case GREET -> 40 + random.nextInt(30);
+                case WANDER -> 60 + random.nextInt(60);
+                case STARE -> 30 + random.nextInt(50);
+                default -> 25 + random.nextInt(25);
+            };
+            setPose(Pose.STANDING);
+            getNavigation().stop();
+            if (act == Act.WANDER || act == Act.HOP) {
+                getNavigation().moveTo(p.getX() + random.nextInt(17) - 8, p.getY(), p.getZ() + random.nextInt(17) - 8, 0.9);
+            }
+            if (random.nextInt(3) == 0) holdRandomItem();
+        }
+        switch (act) {
+            case APPROACH -> {
+                getLookControl().setLookAt(p, 40, 40);
+                if (dist > 5.5 && actTime % 10 == 0) getNavigation().moveTo(p, 0.9);
+                if (dist <= 5.5) getNavigation().stop();
+            }
+            case GREET -> { // crouch, stand, crouch: "I'm friendly"
+                faceAt(p.getX(), p.getZ());
+                getLookControl().setLookAt(p, 60, 60);
+                setPose(actTime / 4 % 2 == 0 ? Pose.CROUCHING : Pose.STANDING);
+            }
+            case STARE -> {
+                faceAt(p.getX(), p.getZ());
+                getLookControl().setLookAt(p, 60, 60);
+            }
+            case SWING -> {
+                if (actTime % 6 == 0) swing(InteractionHand.MAIN_HAND);
+                if (actTime % 18 == 0) faceAt(getX() + random.nextInt(9) - 4, getZ() + random.nextInt(9) - 4);
+            }
+            case HOP -> {
+                if (onGround() && random.nextInt(6) == 0) getJumpControl().jump();
+                if (random.nextInt(14) == 0) swing(InteractionHand.MAIN_HAND);
+            }
+            case WANDER -> {
+                if (onGround() && random.nextInt(40) == 0) getJumpControl().jump();
+            }
+        }
         if (--mimicTimer <= 0) {
             VoicePlugin.mimic(this, p.getUUID(), disguise());
             mimicTimer = 160 + random.nextInt(200);
         }
-        if (dist < 3.5 && hasLineOfSight(p) && modeTime > 60) reveal(p);
-        else if (modeTime > 2400) vanish();
+    }
+
+    private void holdRandomItem() {
+        Item[] items = {Items.IRON_PICKAXE, Items.STONE_PICKAXE, Items.IRON_AXE, Items.STONE_AXE,
+                Items.IRON_SWORD, Items.TORCH, Items.BREAD, Items.DIAMOND_PICKAXE};
+        setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(items[random.nextInt(items.length)]));
+        setDropChance(EquipmentSlot.MAINHAND, 0);
     }
 
     /** The stolen skin tears away and the chase starts. */
     private void reveal(ServerPlayer p) {
         entityData.set(DISGUISE, Optional.empty());
+        setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         setCustomName(null);
         setCustomNameVisible(false);
         setPose(Pose.STANDING);
@@ -167,6 +247,7 @@ public class StalkerEntity extends Monster {
         target = p;
         ripper = rips;
         body = null;
+        getNavigation().stop();
         setMode(Mode.CHASE);
     }
 
@@ -177,7 +258,7 @@ public class StalkerEntity extends Monster {
             musicFor = p;
             p.playNotifySound(StalkerMod.CHASE.get(), SoundSource.RECORDS, 0.55F, 1F);
         }
-        if (modeTime == 1 || modeTime % 8 == 0) getNavigation().moveTo(p, modeTime < 30 ? 0.6 : 1.38);
+        if (modeTime >= 30 && modeTime % 8 == 6) getNavigation().moveTo(p, 1.38);
         if (modeTime > 30 && dist < 2.3 && hasLineOfSight(p)) startGrab(p);
         else if (modeTime > 800 || dist > 48) vanish();
     }
@@ -196,6 +277,10 @@ public class StalkerEntity extends Monster {
             faceAt(getX() - away.x, getZ() - away.z);
             move(MoverType.SELF, new Vec3(away.x * 0.055, 0, away.z * 0.055));
             if (modeTime % 18 == 0) play(SoundEvents.GRAVEL_STEP, 1.2F);
+            if (modeTime % 6 == 0) {
+                Vec3 under = position().add(Vec3.directionFromRotation(0, getYRot()).scale(1.5));
+                Corpse.spawn((ServerLevel) level(), Corpse.Kind.BLOOD, under, random.nextInt(360), null);
+            }
         } else {
             faceAt(body.getX(), body.getZ());
             if (mode == Mode.EAT && modeTime % 15 == 0) {

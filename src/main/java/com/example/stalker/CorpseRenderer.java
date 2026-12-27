@@ -19,6 +19,10 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
             {-0.5F, 0, -0.9F, 0, 0}, {0.3F, 0, -0.7F, 25, 170}, {0.7F, 0, 0.5F, 140, 10},
             {-0.8F, 0.22F, 0.1F, 80, 190}, {0.6F, 0.24F, -0.2F, 285, -15}, {0, 0.46F, -0.8F, 10, 25}};
 
+    static final ResourceLocation GORE = new ResourceLocation(StalkerMod.ID, "textures/entity/gore.png");
+    private static final ResourceLocation POOL = new ResourceLocation(StalkerMod.ID, "textures/entity/pool.png");
+    static final float SIZE = 1.1F;
+
     private final PlayerModel<LivingEntity> model;
 
     public CorpseRenderer(EntityRendererProvider.Context ctx) {
@@ -33,7 +37,7 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
 
     @Override
     public ResourceLocation getTextureLocation(Corpse c) {
-        return c.skin() == null ? randomSkin(c.getId()) : ClientSetup.skinOf(c.skin());
+        return c.skin() == null ? randomSkin(c.seed()) : ClientSetup.skinOf(c.skin());
     }
 
     /** Limbs sprawled differently for every body. */
@@ -46,9 +50,30 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         m.leftSleeve.copyFrom(m.leftArm);  m.rightSleeve.copyFrom(m.rightArm);
         m.leftPants.copyFrom(m.leftLeg);   m.rightPants.copyFrom(m.rightLeg);
     }
+    /** A flat, ragged puddle on the ground. */
+    private static void pool(PoseStack pose, MultiBufferSource buffer, int light, float radius, float y) {
+        var v = buffer.getBuffer(RenderType.entityTranslucent(POOL));
+        var last = pose.last();
+        float[][] corners = {{-1, -1, 0, 0}, {-1, 1, 0, 1}, {1, 1, 1, 1}, {1, -1, 1, 0}};
+        for (float[] c : corners) {
+            v.vertex(last.pose(), c[0] * radius, y, c[1] * radius).color(255, 255, 255, 255).uv(c[2], c[3])
+                    .overlayCoords(OverlayTexture.NO_OVERLAY).uv2(light).normal(last.normal(), 0, 1, 0).endVertex();
+        }
+    }
+
     @Override
     public void render(Corpse c, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
         Corpse.Kind kind = c.kind();
+        float lift = 0.012F + Math.floorMod(c.getId(), 8) * 0.001F;
+        if (kind == Corpse.Kind.BLOOD) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
+            pool(pose, buffer, light, 0.45F, lift);
+            pose.popPose();
+            return;
+        }
+        if (kind == Corpse.Kind.BODY) pool(pose, buffer, light, 1.35F, lift);
+        if (kind == Corpse.Kind.PILE) pool(pose, buffer, light, 2.3F, lift);
         boolean upper = kind != Corpse.Kind.BOTTOM, lower = kind != Corpse.Kind.TOP;
         model.head.visible = model.hat.visible = model.body.visible = model.jacket.visible = upper;
         model.leftArm.visible = model.rightArm.visible = model.leftSleeve.visible = model.rightSleeve.visible = upper;
@@ -56,10 +81,10 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         boolean half = kind == Corpse.Kind.TOP || kind == Corpse.Kind.BOTTOM;
         int count = kind == Corpse.Kind.PILE ? PILE.length : 1;
         for (int i = 0; i < count; i++) {
-            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -1.2F, 0, 0};
-            ResourceLocation skin = c.skin() == null ? randomSkin(c.getId() * 7 + i) : getTextureLocation(c);
+            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -1.4F, 0, 0};
+            ResourceLocation skin = c.skin() == null ? randomSkin(c.seed() + i) : getTextureLocation(c);
             var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(skin));
-            sprawl(model, half ? 0 : c.getId() * 7 + i);
+            sprawl(model, half ? 0 : c.seed() + i);
             if (half) {
                 model.leftArm.zRot = model.rightArm.zRot = model.leftLeg.zRot = model.rightLeg.zRot = 0;
                 model.head.yRot = model.head.zRot = 0;
@@ -71,14 +96,18 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
             pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
             if (!half) {
                 // lay the body flat on the ground
-                pose.translate(at[0], at[1] + 0.15F, at[2]);
+                pose.translate(at[0] * SIZE, at[1] * SIZE + 0.17F, at[2] * (kind == Corpse.Kind.PILE ? SIZE : 1));
                 pose.mulPose(Axis.YP.rotationDegrees(at[3]));
                 pose.mulPose(Axis.XP.rotationDegrees(90));
                 pose.mulPose(Axis.YP.rotationDegrees(at[4]));
             }
-            pose.scale(-0.94F, -0.94F, 0.94F);
+            float size = half ? 0.9375F : SIZE;
+            pose.scale(-size, -size, size);
             pose.translate(0, -1.5F, 0);
             model.renderToBuffer(pose, vertices, light, OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            // second coat: wounds and blood over whatever skin it wears
+            model.renderToBuffer(pose, buffer.getBuffer(RenderType.entityTranslucent(GORE)), light,
+                    OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
             pose.popPose();
         }
         super.render(c, yaw, partial, pose, buffer, light);

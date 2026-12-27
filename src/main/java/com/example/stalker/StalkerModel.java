@@ -152,6 +152,42 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
             torso.xRot += 0.25F;
             head.zRot += 0.35F;
         }
+        float since = age - e.modeStart;
+        if (mode == StalkerEntity.Mode.STALK) {
+            // low, lopsided creep with a dragging leg
+            hips.y += 0.9F;
+            torso.xRot += 0.3F;
+            torso.zRot += walk * 0.1F;
+            head.xRot -= 0.3F;
+            thighL.xRot += walk * 0.35F;
+            armR.xRot -= 0.25F; armL.zRot -= 0.15F * gait;
+        } else if (mode == StalkerEntity.Mode.TREE) {
+            float peek = (Mth.sin(age * 0.05F) + 1) / 2;
+            torso.zRot += 0.2F + peek * 0.2F;
+            head.zRot += 0.3F + peek * 0.25F;
+            armR.xRot -= 1.1F; foreR.xRot -= 0.5F; // hand on the trunk
+        } else if (mode == StalkerEntity.Mode.CHASE) {
+            head.zRot += 0.45F + Mth.sin(age * 1.7F) * 0.1F;
+            armR.xRot += Mth.sin(swing * 0.9F) * 0.6F;
+            armL.xRot -= Mth.sin(swing * 0.9F) * 0.6F;
+            torso.yRot += walk * 0.2F;
+            if (since < 30) { // convulsing out of the stolen skin
+                float fit = 1 - since / 30F;
+                head.zRot += Mth.sin(age * 4.1F) * 0.9F * fit;
+                torso.zRot += Mth.sin(age * 3.3F) * 0.45F * fit;
+                armR.zRot += (1.2F + Mth.sin(age * 5.0F) * 0.7F) * fit;
+                armL.zRot -= (1.2F + Mth.cos(age * 4.4F) * 0.7F) * fit;
+                torso.xRot -= 0.6F * fit;
+            }
+        }
+        // sudden neck snaps, and claws that never stop flexing
+        if (age % 73 < 5 && mode != StalkerEntity.Mode.EAT) head.zRot += (age % 146 < 73 ? 0.7F : -0.7F);
+        for (String side : new String[]{"r", "l"}) {
+            ModelPart hand = side.equals("r") ? foreR.getChild("hand_r") : foreL.getChild("hand_l");
+            for (int i = 0; i < 3; i++) {
+                hand.getChild("claw_" + side + i).xRot += Mth.sin(age * 0.3F + i * 1.3F) * 0.3F;
+            }
+        }
         if (e.isGrabbing()) {
             armR.xRot = -1.9F; armL.xRot = -1.9F;
             armR.zRot = -0.15F; armL.zRot = 0.15F;

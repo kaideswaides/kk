@@ -50,6 +50,7 @@ public class ClientSetup {
         Disguise(EntityRendererProvider.Context ctx) {
             super(ctx, new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER), false), 0.5F);
             wide = model;
+            addLayer(new net.minecraft.client.renderer.entity.layers.ItemInHandLayer<>(this, ctx.getItemInHandRenderer()));
             thin = new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER_SLIM), true);
         }
 
@@ -57,6 +58,9 @@ public class ClientSetup {
         public void render(StalkerEntity e, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
             model = slim(e.disguise()) ? thin : wide;
             model.crouching = e.isCrouching();
+            model.rightArmPose = e.getMainHandItem().isEmpty()
+                    ? net.minecraft.client.model.HumanoidModel.ArmPose.EMPTY
+                    : net.minecraft.client.model.HumanoidModel.ArmPose.ITEM;
             super.render(e, yaw, partial, pose, buffer, light);
         }
 
@@ -91,11 +95,13 @@ public class ClientSetup {
             float bodyYaw = net.minecraft.util.Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot);
             pose.pushPose();
             pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-bodyYaw));
-            pose.translate(0, 0.44F, 0.75F);                              // ankles in its hands
-            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(103));   // head trails on the ground
-            pose.scale(-0.9375F, -0.9375F, 0.9375F);
+            pose.translate(0, 0.46F, 0.75F);                              // ankles in its hands
+            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(101));   // head trails on the ground
+            pose.scale(-CorpseRenderer.SIZE, -CorpseRenderer.SIZE, CorpseRenderer.SIZE);
             pose.translate(0, -1.5F, 0);
             dragged.renderToBuffer(pose, buffer.getBuffer(RenderType.entityCutoutNoCull(CorpseRenderer.randomSkin(e.getId()))),
+                    light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            dragged.renderToBuffer(pose, buffer.getBuffer(RenderType.entityTranslucent(CorpseRenderer.GORE)),
                     light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
             pose.popPose();
         }
