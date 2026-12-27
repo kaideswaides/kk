@@ -76,6 +76,18 @@ public class StalkerEntity extends Monster {
     public Mode mode() { return Mode.values()[entityData.get(MODE)]; }
     public UUID disguise() { return entityData.get(DISGUISE).orElse(null); }
 
+    /** Set when it bursts out of an animal in the daytime. */
+    private boolean daylight;
+
+    void emerge(ServerPlayer p) {
+        daylight = true;
+        blood(getX(), getY() + 1, getZ(), 150, 0.4);
+        play(SoundEvents.SLIME_SQUISH, 2F);
+        play(SoundEvents.WOOL_BREAK, 2F);
+        p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 160));
+        startChase(p, false);
+    }
+
     /** Client side: when the current behaviour began, for animation timing. */
     int modeStart;
 
@@ -112,7 +124,7 @@ public class StalkerEntity extends Monster {
     private void dropBody() {
         Vec3 f = Vec3.directionFromRotation(0, yBodyRot);
         // same skin, and the feet stay where its hands were
-        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().add(f.scale(2.15)), yBodyRot, null)
+        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().add(f.scale(1.95)), yBodyRot, null)
                 .setSeed(getId());
     }
 
@@ -125,7 +137,7 @@ public class StalkerEntity extends Monster {
     public void aiStep() {
         super.aiStep();
         if (level().isClientSide || !isAlive()) return;
-        if (!isNight(level())) {
+        if (!daylight && !isNight(level())) {
             if (mode() == Mode.DRAG) dropBody();
             discard();
             return;

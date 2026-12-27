@@ -51,6 +51,8 @@ public class StalkerMod {
 
     public StalkerMod() {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
+        net.minecraftforge.fml.ModLoadingContext.get().registerConfig(
+                net.minecraftforge.fml.config.ModConfig.Type.COMMON, Config.SPEC);
         ENTITIES.register(bus);
         ITEMS.register(bus);
         SOUNDS.register(bus);
@@ -66,7 +68,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")
@@ -83,9 +85,10 @@ public class StalkerMod {
             case "window" -> " Stand under a roof near glass that has open sky outside.";
             case "door" -> " Stand near a closed wooden door.";
             case "mine" -> " Stand in a cave with solid stone around you.";
+            case "animal" -> " Needs daytime and open, flat ground.";
             default -> " Try open, flat ground.";
         };
-        p.sendSystemMessage(Component.literal(ok ? "Started " + name + " (needs night and survival)" : "Couldn't start." + need));
+        p.sendSystemMessage(Component.literal(ok ? "Started " + name + " (use survival; all but animal need night)" : "Couldn't start." + need));
         return ok ? 1 : 0;
     }
 

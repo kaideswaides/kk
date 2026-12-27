@@ -7,6 +7,8 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.MobSpawnType;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.Mob;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.Tags;
@@ -29,29 +31,63 @@ public class Director {
     static void run(ServerPlayer p) {
         ServerLevel level = p.serverLevel();
         if (p.isCreative() || p.isSpectator() || p.isSleeping() || level.getDifficulty() == Difficulty.PEACEFUL
-                || !StalkerEntity.isNight(level)) return;
-        if (p.getRandom().nextFloat() < 0.02F && piles(level, p, 96).isEmpty()) pile(level, p);
-        if (level.getDayTime() % 24000 < 14200) return; // night starts at 13000; 1200 ticks = 1 minute
-
-        long night = level.getDayTime() / 24000 + 1;
+                || !level.dimensionType().hasSkyLight()) return;
+        long time = level.getDayTime() % 24000, day = level.getDayTime() / 24000 + 1;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
-        if (tag.getLong("stalkerNight") == night) return;
+
+        if (time < 12000) { // daytime: only the animal disguise
+            int done = tag.getLong("stalkerDay") == day ? tag.getInt("stalkerDayCount") : 0;
+            if (done >= Config.DAY_EVENTS.get() || !level.canSeeSky(BlockPos.containing(p.getEyePosition()))) return;
+            if (done > 0 && level.getDayTime() - tag.getLong("stalkerDayLast") < 2400) return;
+            // random moment, but forced late in the day so it is not skipped
+            if (time < 8000 && p.getRandom().nextDouble() >= Config.DAY_CHANCE.get()) return;
+            if (!level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(64), Animals::isDisguise).isEmpty()) return;
+            if (animal(level, p)) {
+                tag.putLong("stalkerDay", day);
+                tag.putInt("stalkerDayCount", done + 1);
+                tag.putLong("stalkerDayLast", level.getDayTime());
+                p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+            }
+            return;
+        }
+        if (!StalkerEntity.isNight(level)) return;
+        if (p.getRandom().nextDouble() < Config.PILE_CHANCE.get() && piles(level, p, 96).isEmpty()) pile(level, p);
+
+        int done = tag.getLong("stalkerNight") == day ? tag.getInt("stalkerCount") : 0;
+        if (done >= Config.NIGHT_EVENTS.get()) return;
+        if (done == 0 && time < 13000 + Config.FIRST_DELAY.get() * 20) return;
+        if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20) return;
         if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return;
 
-        List<String> events = new ArrayList<>();
-        if (level.canSeeSky(BlockPos.containing(p.getEyePosition()))) {
-            events.addAll(List.of("mimic", "eat", "praise", "drag", "tree", "behind"));
-        } else {
-            events.addAll(List.of("window", "door", "mine"));
-        }
-        Collections.shuffle(events);
-        for (String name : events) {
-            if (start(name, level, p)) {
-                tag.putLong("stalkerNight", night);
+        boolean outside = level.canSeeSky(BlockPos.containing(p.getEyePosition()));
+        List<String> events = new ArrayList<>(outside
+                ? List.of("mimic", "eat", "praise", "drag", "tree", "behind")
+                : List.of("window", "door", "mine"));
+        events.removeIf(n -> Config.weight(n) <= 0);
+        while (!events.isEmpty()) {
+            // weighted pick; if that event has no suitable spot, try another
+            int roll = p.getRandom().nextInt(events.stream().mapToInt(Config::weight).sum());
+            int i = 0;
+            while ((roll -= Config.weight(events.get(i))) >= 0) i++;
+            if (start(events.remove(i), level, p)) {
+                tag.putLong("stalkerNight", day);
+                tag.putInt("stalkerCount", done + 1);
+                tag.putLong("stalkerLast", level.getDayTime());
                 p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
                 return;
             }
         }
+    }
+
+    private static boolean animal(ServerLevel level, ServerPlayer p) {
+        Vec3 at = hidden(level, p);
+        if (at == null) return false;
+        EntityType<?>[] types = {EntityType.VILLAGER, EntityType.PIG, EntityType.COW, EntityType.SHEEP, EntityType.CHICKEN};
+        if (!(types[p.getRandom().nextInt(types.length)].spawn(level, BlockPos.containing(at), MobSpawnType.EVENT) instanceof Mob m))
+            return false;
+        m.getPersistentData().putBoolean(Animals.TAG, true);
+        m.setPersistenceRequired();
+        return true;
     }
 
     static boolean start(String name, ServerLevel level, ServerPlayer p) {
@@ -65,16 +101,17 @@ public class Director {
             case "door" -> door(level, p);
             case "mine" -> mine(level, p);
             case "pile" -> pile(level, p) != null;
+            case "animal" -> animal(level, p);
             default -> behind(level, p);
         };
-        if (ok && !name.equals("pile") && p.getRandom().nextFloat() < 0.7F) scream(level, p);
+        if (ok && !name.equals("pile") && !name.equals("animal")) scream(level, p); // animals scream on emerging
         return ok;
     }
 
-    private static void scream(ServerLevel level, ServerPlayer p) {
+    static void scream(ServerLevel level, ServerPlayer p) {
         double angle = p.getRandom().nextDouble() * Math.PI * 2;
-        level.playSound(null, p.getX() + Math.cos(angle) * 40, p.getY(), p.getZ() + Math.sin(angle) * 40,
-                StalkerMod.SCREAM.get(), SoundSource.HOSTILE, 4F, 0.8F + p.getRandom().nextFloat() * 0.3F);
+        level.playSound(null, p.getX() + Math.cos(angle) * 24, p.getY(), p.getZ() + Math.sin(angle) * 24,
+                StalkerMod.SCREAM.get(), SoundSource.HOSTILE, 4F, 1F);
     }
 
     private static boolean door(ServerLevel level, ServerPlayer p) {

@@ -21,7 +21,7 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
 
     static final ResourceLocation GORE = new ResourceLocation(StalkerMod.ID, "textures/entity/gore.png");
     private static final ResourceLocation POOL = new ResourceLocation(StalkerMod.ID, "textures/entity/pool.png");
-    static final float SIZE = 1.1F;
+    static final float SIZE = 0.9375F;
 
     private final PlayerModel<LivingEntity> model;
 
@@ -63,6 +63,7 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
 
     @Override
     public void render(Corpse c, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
+        model.young = false; // the default draws baby proportions
         Corpse.Kind kind = c.kind();
         float lift = 0.012F + Math.floorMod(c.getId(), 8) * 0.001F;
         if (kind == Corpse.Kind.BLOOD) {
@@ -81,7 +82,7 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         boolean half = kind == Corpse.Kind.TOP || kind == Corpse.Kind.BOTTOM;
         int count = kind == Corpse.Kind.PILE ? PILE.length : 1;
         for (int i = 0; i < count; i++) {
-            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -1.4F, 0, 0};
+            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -1.2F, 0, 0};
             ResourceLocation skin = c.skin() == null ? randomSkin(c.seed() + i) : getTextureLocation(c);
             var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(skin));
             sprawl(model, half ? 0 : c.seed() + i);

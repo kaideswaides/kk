@@ -89,6 +89,7 @@ public class ClientSetup {
             if (e.disguise() != null) disguise.render(e, yaw, partial, pose, buffer, light);
             else super.render(e, yaw, partial, pose, buffer, light);
             if (e.mode() != StalkerEntity.Mode.DRAG) return;
+            dragged.young = false;
             CorpseRenderer.sprawl(dragged, e.getId());
             dragged.leftLeg.zRot = dragged.rightLeg.zRot = 0;
             dragged.leftPants.copyFrom(dragged.leftLeg); dragged.rightPants.copyFrom(dragged.rightLeg);
@@ -96,7 +97,7 @@ public class ClientSetup {
             pose.pushPose();
             pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-bodyYaw));
             pose.translate(0, 0.46F, 0.75F);                              // ankles in its hands
-            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(101));   // head trails on the ground
+            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(105));   // head trails on the ground
             pose.scale(-CorpseRenderer.SIZE, -CorpseRenderer.SIZE, CorpseRenderer.SIZE);
             pose.translate(0, -1.5F, 0);
             dragged.renderToBuffer(pose, buffer.getBuffer(RenderType.entityCutoutNoCull(CorpseRenderer.randomSkin(e.getId()))),

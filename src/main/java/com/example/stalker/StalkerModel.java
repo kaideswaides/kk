@@ -81,6 +81,13 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
     public ModelPart root() { return root; }
 
     @Override
+    public void renderToBuffer(com.mojang.blaze3d.vertex.PoseStack pose, com.mojang.blaze3d.vertex.VertexConsumer out,
+                               int light, int overlay, float r, float g, float b, float a) {
+        if (Config.ROUNDED.get()) RoundMesh.render(root, pose, out, light, overlay, r, g, b, a);
+        else super.renderToBuffer(pose, out, light, overlay, r, g, b, a);
+    }
+
+    @Override
     public void setupAnim(StalkerEntity e, float swing, float amount, float age, float yaw, float pitch) {
         root.getAllParts().forEach(ModelPart::resetPose);
         head.yRot += yaw * Mth.DEG_TO_RAD;
