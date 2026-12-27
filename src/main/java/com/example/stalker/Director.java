@@ -12,27 +12,116 @@ import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.Tags;
 
 import java.util.ArrayList;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.GameRules;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.DoorBlock;
+import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import java.util.Collections;
 import java.util.List;
 
 /** Decides which night-time scare happens. */
 public class Director {
+    /** Once per night, after a player has stayed awake for a minute of it. */
     static void run(ServerPlayer p) {
         ServerLevel level = p.serverLevel();
-        if (p.isCreative() || p.isSpectator() || level.getDifficulty() == Difficulty.PEACEFUL
+        if (p.isCreative() || p.isSpectator() || p.isSleeping() || level.getDifficulty() == Difficulty.PEACEFUL
                 || !StalkerEntity.isNight(level)) return;
-        // Corpse piles are rare, and never close to another one
         if (p.getRandom().nextFloat() < 0.02F && piles(level, p, 96).isEmpty()) pile(level, p);
-        if (p.getRandom().nextFloat() > 0.3F) return;
+        if (level.getDayTime() % 24000 < 14200) return; // night starts at 13000; 1200 ticks = 1 minute
+
+        long night = level.getDayTime() / 24000 + 1;
+        CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        if (tag.getLong("stalkerNight") == night) return;
         if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return;
 
-        if (!level.canSeeSky(BlockPos.containing(p.getEyePosition()))) { window(level, p); return; }
-        float roll = p.getRandom().nextFloat();
-        if (roll < 0.15F) mimic(level, p);
-        else if (roll < 0.30F) eat(level, p);
-        else if (roll < 0.45F) praise(level, p);
-        else if (roll < 0.70F) tree(level, p);
-        else behind(level, p);
+        List<String> events = new ArrayList<>();
+        if (level.canSeeSky(BlockPos.containing(p.getEyePosition()))) {
+            events.addAll(List.of("mimic", "eat", "praise", "drag", "tree", "behind"));
+        } else {
+            events.addAll(List.of("window", "door", "mine"));
+        }
+        Collections.shuffle(events);
+        for (String name : events) {
+            if (start(name, level, p)) {
+                tag.putLong("stalkerNight", night);
+                p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+                return;
+            }
+        }
+    }
+
+    static boolean start(String name, ServerLevel level, ServerPlayer p) {
+        boolean ok = switch (name) {
+            case "mimic" -> mimic(level, p);
+            case "eat" -> eat(level, p);
+            case "praise" -> praise(level, p, false);
+            case "drag" -> praise(level, p, true);
+            case "tree" -> tree(level, p);
+            case "window" -> window(level, p);
+            case "door" -> door(level, p);
+            case "mine" -> mine(level, p);
+            case "pile" -> pile(level, p) != null;
+            default -> behind(level, p);
+        };
+        if (ok && !name.equals("pile") && p.getRandom().nextFloat() < 0.7F) scream(level, p);
+        return ok;
+    }
+
+    private static void scream(ServerLevel level, ServerPlayer p) {
+        double angle = p.getRandom().nextDouble() * Math.PI * 2;
+        level.playSound(null, p.getX() + Math.cos(angle) * 40, p.getY(), p.getZ() + Math.sin(angle) * 40,
+                StalkerMod.SCREAM.get(), SoundSource.HOSTILE, 4F, 0.8F + p.getRandom().nextFloat() * 0.3F);
+    }
+
+    private static boolean door(ServerLevel level, ServerPlayer p) {
+        BlockPos me = p.blockPosition();
+        for (BlockPos pos : BlockPos.betweenClosed(me.offset(-12, -2, -12), me.offset(12, 2, 12))) {
+            BlockState s = level.getBlockState(pos);
+            if (!s.is(BlockTags.WOODEN_DOORS) || s.getValue(DoorBlock.HALF) != DoubleBlockHalf.LOWER
+                    || s.getValue(DoorBlock.OPEN)) continue;
+            Direction facing = s.getValue(DoorBlock.FACING);
+            for (Direction d : new Direction[]{facing, facing.getOpposite()}) {
+                BlockPos out = pos.relative(d);
+                if (out.distSqr(me) <= pos.distSqr(me) || !canStand(level, out)) continue;
+                StalkerEntity e = summon(level, p, Vec3.atBottomCenterOf(out));
+                if (e == null) return false;
+                e.knockAt(pos.immutable());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    static boolean diggable(Level level, BlockPos pos) {
+        BlockState s = level.getBlockState(pos);
+        if (!(s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(BlockTags.DIRT) || s.is(Blocks.GRAVEL))) return false;
+        for (Direction d : Direction.values())
+            if (!level.getFluidState(pos.relative(d)).isEmpty()) return false; // never floods the cave
+        return true;
+    }
+
+    private static boolean mine(ServerLevel level, ServerPlayer p) {
+        if (level.canSeeSky(BlockPos.containing(p.getEyePosition()))
+                || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return false;
+        List<Direction> dirs = new ArrayList<>(List.of(Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST));
+        Collections.shuffle(dirs);
+        for (int range = 10; range >= 6; range--) {
+            for (Direction d : dirs) {
+                BlockPos at = p.blockPosition().relative(d, range);
+                if (!diggable(level, at) || !diggable(level, at.above()) || !diggable(level, at.above(2))
+                        || !level.getBlockState(at.below()).isSolidRender(level, at.below())) continue;
+                for (int y = 0; y < 3; y++) level.destroyBlock(at.above(y), false);
+                StalkerEntity e = summon(level, p, Vec3.atBottomCenterOf(at));
+                if (e == null) return false;
+                e.setMode(StalkerEntity.Mode.MINE);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static List<Corpse> piles(ServerLevel level, ServerPlayer p, double range) {
@@ -58,24 +147,27 @@ public class Director {
         return at == null ? null : Corpse.spawn(level, Corpse.Kind.PILE, at, p.getRandom().nextInt(360), null);
     }
 
-    static boolean praise(ServerLevel level, ServerPlayer p) {
+    static boolean praise(ServerLevel level, ServerPlayer p, boolean drag) {
         List<Corpse> near = piles(level, p, 48);
         Corpse pile = near.isEmpty() ? pile(level, p) : near.get(0);
         if (pile == null) return false;
-        Vec3 at = pile.position().add(2.2, 0, 0);
-        StalkerEntity e = summon(level, p, at);
+        StalkerEntity e = summon(level, p, pile.position().add(2.2, 0, 0));
         if (e == null) return false;
-        if (p.getRandom().nextBoolean()) e.useBody(pile, StalkerEntity.Mode.PRAISE);
-        else e.useBody(Corpse.spawn(level, Corpse.Kind.BODY, at, 0, null), StalkerEntity.Mode.DRAG);
+        if (drag) e.setMode(StalkerEntity.Mode.DRAG);
+        else e.useBody(pile, StalkerEntity.Mode.PRAISE);
         return true;
     }
 
     static boolean eat(ServerLevel level, ServerPlayer p) {
         Vec3 at = hidden(level, p);
         if (at == null) return false;
-        StalkerEntity e = summon(level, p, at.add(1.0, 0, 0));
+        float yaw = p.getRandom().nextInt(360);
+        // kneel at the body's side, exactly one mouth-length from its chest
+        Vec3 f = Vec3.directionFromRotation(0, yaw + 90);
+        StalkerEntity e = summon(level, p, at.subtract(f.scale(0.68)));
         if (e == null) return false;
-        e.useBody(Corpse.spawn(level, Corpse.Kind.BODY, at, p.getRandom().nextInt(360), null), StalkerEntity.Mode.EAT);
+        e.moveTo(e.getX(), e.getY(), e.getZ(), yaw + 90, 0);
+        e.useBody(Corpse.spawn(level, Corpse.Kind.BODY, at, yaw, null), StalkerEntity.Mode.EAT);
         return true;
     }
 

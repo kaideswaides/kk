@@ -66,12 +66,14 @@ public class ClientSetup {
 
     static class Renderer extends MobRenderer<StalkerEntity, StalkerModel> {
         private final Disguise disguise;
+        private final PlayerModel<net.minecraft.world.entity.LivingEntity> dragged;
         private static final ResourceLocation SKIN = new ResourceLocation(StalkerMod.ID, "textures/entity/stalker.png");
         private static final RenderType EYES = RenderType.eyes(new ResourceLocation(StalkerMod.ID, "textures/entity/stalker_eyes.png"));
 
         Renderer(EntityRendererProvider.Context ctx) {
             super(ctx, new StalkerModel(ctx.bakeLayer(LAYER)), 0.5F);
             disguise = new Disguise(ctx);
+            dragged = new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER), false);
             addLayer(new EyesLayer<StalkerEntity, StalkerModel>(this) {
                 @Override
                 public RenderType renderType() { return EYES; }
@@ -82,6 +84,20 @@ public class ClientSetup {
         public void render(StalkerEntity e, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
             if (e.disguise() != null) disguise.render(e, yaw, partial, pose, buffer, light);
             else super.render(e, yaw, partial, pose, buffer, light);
+            if (e.mode() != StalkerEntity.Mode.DRAG) return;
+            CorpseRenderer.sprawl(dragged, e.getId());
+            dragged.leftLeg.zRot = dragged.rightLeg.zRot = 0;
+            dragged.leftPants.copyFrom(dragged.leftLeg); dragged.rightPants.copyFrom(dragged.rightLeg);
+            float bodyYaw = net.minecraft.util.Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot);
+            pose.pushPose();
+            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-bodyYaw));
+            pose.translate(0, 0.44F, 0.75F);                              // ankles in its hands
+            pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(103));   // head trails on the ground
+            pose.scale(-0.9375F, -0.9375F, 0.9375F);
+            pose.translate(0, -1.5F, 0);
+            dragged.renderToBuffer(pose, buffer.getBuffer(RenderType.entityCutoutNoCull(CorpseRenderer.randomSkin(e.getId()))),
+                    light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
+            pose.popPose();
         }
 
         @Override

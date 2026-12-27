@@ -87,28 +87,70 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
         head.xRot += pitch * Mth.DEG_TO_RAD;
         head.zRot += Mth.sin(age * 0.07F) * 0.12F + (age % 90 < 4 ? 0.35F : 0); // twitch
         torso.xRot += Mth.sin(age * 0.09F) * 0.03F;
-        float walk = Mth.cos(swing * 0.66F) * amount;
+        ModelPart hips = root.getChild("hips");
+        ModelPart footR = thighR.getChild("shin_r").getChild("foot_r");
+        ModelPart footL = thighL.getChild("shin_l").getChild("foot_l");
+        ModelPart shinR = thighR.getChild("shin_r"), shinL = thighL.getChild("shin_l");
+        float gait = Math.min(1, amount * 2.5F);
+        float walk = Mth.cos(swing * 0.9F) * gait;
+        StalkerEntity.Mode mode = e.mode();
         thighR.xRot += walk * 0.8F;
         thighL.xRot -= walk * 0.8F;
+        shinR.xRot += Math.max(0, -walk) * 0.7F;
+        shinL.xRot += Math.max(0, walk) * 0.7F;
         armR.xRot -= walk * 0.6F;
         armL.xRot += walk * 0.6F;
-        ModelPart hips = root.getChild("hips");
-        StalkerEntity.Mode mode = e.mode();
-        if (mode == StalkerEntity.Mode.PRAISE || mode == StalkerEntity.Mode.EAT) {
-            hips.y += 4;
-            thighR.xRot -= 0.6F; thighL.xRot -= 0.6F;
-        }
-        if (mode == StalkerEntity.Mode.PRAISE) {
-            float bow = (Mth.sin(age * 0.08F) + 1) / 2;
-            torso.xRot += bow * 0.9F;
-            armR.xRot = -3.0F + bow * 1.6F; armL.xRot = armR.xRot;
-        } else if (mode == StalkerEntity.Mode.EAT) {
-            float chew = Mth.sin(age * 0.5F);
-            torso.xRot += 0.8F + chew * 0.08F;
-            head.xRot += 0.3F + chew * 0.2F;
-            armR.xRot = -1.2F; armL.xRot = -1.2F + chew * 0.3F;
+
+        if (mode == StalkerEntity.Mode.EAT || mode == StalkerEntity.Mode.PRAISE) {
+            float chew = Mth.sin(age * 0.45F);
+            float tear = age % 60 < 14 ? Mth.sin((age % 60) / 14F * Mth.PI) : 0; // yanks its head up
+            hips.y += 0.25F;
+            thighR.xRot = thighL.xRot = -1.05F;
+            shinR.xRot = shinL.xRot = 0.97F;
+            footR.xRot = footL.xRot = 0.08F;
+            if (mode == StalkerEntity.Mode.EAT) {
+                torso.xRot = 2.05F - tear * 0.5F + chew * 0.03F;
+                head.xRot = -0.51F - tear * 0.5F + chew * 0.12F;
+                head.zRot = chew * 0.15F;
+                armR.xRot = -1.57F; armL.xRot = -1.57F + tear * 0.3F;
+                armR.zRot = 0.43F; armL.zRot = -0.43F;
+                foreR.xRot = -2.0F; foreL.xRot = -2.0F - chew * 0.1F;
+            } else {
+                float bow = (Mth.sin(age * 0.07F) + 1) / 2;
+                torso.xRot = 0.1F + bow * 1.6F;
+                head.xRot = -0.3F;
+                armR.xRot = armL.xRot = -2.9F + bow * 1.4F;
+                armR.zRot = 0.25F; armL.zRot = -0.25F;
+                foreR.xRot = foreL.xRot = -0.3F;
+            }
         } else if (mode == StalkerEntity.Mode.DRAG) {
-            armR.xRot = 0.9F;
+            hips.y += 1.94F;
+            thighR.xRot = -1.11F + walk * 0.45F; thighL.xRot = -1.11F - walk * 0.45F;
+            shinR.xRot = 1.59F + Math.max(0, walk) * 0.4F; shinL.xRot = 1.59F + Math.max(0, -walk) * 0.4F;
+            footR.xRot = footL.xRot = -0.48F;
+            torso.xRot = 0.8F + Math.abs(walk) * 0.12F; // heaves with each step
+            head.xRot = -0.8F;
+            armR.xRot = armL.xRot = -0.27F;
+            armR.zRot = -0.6F; armL.zRot = 0.6F;
+            foreR.xRot = foreL.xRot = -1.48F;
+        } else if (mode == StalkerEntity.Mode.CHASE) {
+            torso.xRot += 0.35F;
+            head.xRot -= 0.3F;
+            armR.xRot -= 0.9F; armL.xRot -= 0.9F;
+        } else if (mode == StalkerEntity.Mode.MINE) {
+            float punch = Mth.sin(age * 0.9F);
+            armR.xRot = -1.5F - punch * 0.8F; armL.xRot = -1.5F + punch * 0.8F;
+            armR.zRot = 0; armL.zRot = 0;
+            torso.xRot += 0.1F + punch * 0.08F;
+        } else if (mode == StalkerEntity.Mode.WINDOW || mode == StalkerEntity.Mode.DOOR) {
+            float knock = Mth.sin(attackTime * Mth.PI);
+            armR.xRot = -1.9F + knock * 0.5F; armR.zRot = 0.2F;
+            foreR.xRot = -1.0F - knock * 0.6F;
+        } else if (mode == StalkerEntity.Mode.REACH) {
+            armR.xRot = -1.55F + Mth.sin(age * 0.4F) * 0.08F; armR.zRot = 0.05F;
+            foreR.xRot = 0;
+            torso.xRot += 0.25F;
+            head.zRot += 0.35F;
         }
         if (e.isGrabbing()) {
             armR.xRot = -1.9F; armL.xRot = -1.9F;

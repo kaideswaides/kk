@@ -13,7 +13,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 
 public class CorpseRenderer extends EntityRenderer<Corpse> {
-    private static final ResourceLocation DEAD = new ResourceLocation(StalkerMod.ID, "textures/entity/corpse.png");
+    private static final String[] SKINS = {"steve", "alex", "ari", "efe", "kai", "makena", "noor", "sunny", "zuri"};
     // x, y, z, turn, roll for each body in a pile
     private static final float[][] PILE = {
             {-0.5F, 0, -0.9F, 0, 0}, {0.3F, 0, -0.7F, 25, 170}, {0.7F, 0, 0.5F, 140, 10},
@@ -26,11 +26,26 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         model = new PlayerModel<>(ctx.bakeLayer(ModelLayers.PLAYER), false);
     }
 
-    @Override
-    public ResourceLocation getTextureLocation(Corpse c) {
-        return c.skin() == null ? DEAD : ClientSetup.skinOf(c.skin());
+    /** One of the game's own player skins, picked by number. */
+    static ResourceLocation randomSkin(int seed) {
+        return new ResourceLocation("textures/entity/player/wide/" + SKINS[Math.floorMod(seed, SKINS.length)] + ".png");
     }
 
+    @Override
+    public ResourceLocation getTextureLocation(Corpse c) {
+        return c.skin() == null ? randomSkin(c.getId()) : ClientSetup.skinOf(c.skin());
+    }
+
+    /** Limbs sprawled differently for every body. */
+    static void sprawl(PlayerModel<?> m, int seed) {
+        var r = new java.util.Random(seed * 31L);
+        m.leftArm.zRot = -r.nextFloat() * 1.1F;  m.rightArm.zRot = r.nextFloat() * 1.1F;
+        m.leftLeg.zRot = -r.nextFloat() * 0.25F; m.rightLeg.zRot = r.nextFloat() * 0.25F;
+        m.head.yRot = r.nextFloat() - 0.5F;      m.head.zRot = r.nextFloat() * 0.8F - 0.4F;
+        m.hat.copyFrom(m.head);
+        m.leftSleeve.copyFrom(m.leftArm);  m.rightSleeve.copyFrom(m.rightArm);
+        m.leftPants.copyFrom(m.leftLeg);   m.rightPants.copyFrom(m.rightLeg);
+    }
     @Override
     public void render(Corpse c, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
         Corpse.Kind kind = c.kind();
@@ -38,11 +53,20 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         model.head.visible = model.hat.visible = model.body.visible = model.jacket.visible = upper;
         model.leftArm.visible = model.rightArm.visible = model.leftSleeve.visible = model.rightSleeve.visible = upper;
         model.leftLeg.visible = model.rightLeg.visible = model.leftPants.visible = model.rightPants.visible = lower;
-        var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(getTextureLocation(c)));
         boolean half = kind == Corpse.Kind.TOP || kind == Corpse.Kind.BOTTOM;
         int count = kind == Corpse.Kind.PILE ? PILE.length : 1;
         for (int i = 0; i < count; i++) {
-            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -0.9F, 0, 0};
+            float[] at = kind == Corpse.Kind.PILE ? PILE[i] : new float[]{0, 0, -1.2F, 0, 0};
+            ResourceLocation skin = c.skin() == null ? randomSkin(c.getId() * 7 + i) : getTextureLocation(c);
+            var vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(skin));
+            sprawl(model, half ? 0 : c.getId() * 7 + i);
+            if (half) {
+                model.leftArm.zRot = model.rightArm.zRot = model.leftLeg.zRot = model.rightLeg.zRot = 0;
+                model.head.yRot = model.head.zRot = 0;
+                model.hat.copyFrom(model.head);
+                model.leftSleeve.copyFrom(model.leftArm); model.rightSleeve.copyFrom(model.rightArm);
+                model.leftPants.copyFrom(model.leftLeg);  model.rightPants.copyFrom(model.rightLeg);
+            }
             pose.pushPose();
             pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
             if (!half) {

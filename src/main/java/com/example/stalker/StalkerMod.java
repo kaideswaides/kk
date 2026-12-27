@@ -43,6 +43,7 @@ public class StalkerMod {
     public static final RegistryObject<SoundEvent> BREATH = sound("breath");
     public static final RegistryObject<SoundEvent> GIGGLE = sound("giggle");
     public static final RegistryObject<SoundEvent> CHASE = sound("chase");
+    public static final RegistryObject<SoundEvent> SCREAM = sound("scream");
 
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
@@ -64,29 +65,27 @@ public class StalkerMod {
     }
 
     private void commands(RegisterCommandsEvent e) {
+        var events = Commands.literal("event").requires(s -> s.hasPermission(2));
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine"}) {
+            events.then(Commands.literal(name).executes(c -> event(c, name)));
+        }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")
                 .then(Commands.literal("on").executes(c -> setVoice(c, true)))
                 .then(Commands.literal("off").executes(c -> setVoice(c, false))))
-                .then(Commands.literal("event").requires(s -> s.hasPermission(2))
-                        .then(Commands.literal("mimic").executes(c -> event(c, "mimic")))
-                        .then(Commands.literal("eat").executes(c -> event(c, "eat")))
-                        .then(Commands.literal("praise").executes(c -> event(c, "praise")))
-                        .then(Commands.literal("pile").executes(c -> event(c, "pile")))
-                        .then(Commands.literal("tree").executes(c -> event(c, "tree")))));
+                .then(events));
     }
 
     private int event(CommandContext<CommandSourceStack> c, String name)
             throws com.mojang.brigadier.exceptions.CommandSyntaxException {
         ServerPlayer p = c.getSource().getPlayerOrException();
-        var level = p.serverLevel();
-        boolean ok = switch (name) {
-            case "mimic" -> Director.mimic(level, p);
-            case "eat" -> Director.eat(level, p);
-            case "praise" -> Director.praise(level, p);
-            case "tree" -> Director.tree(level, p);
-            default -> Director.pile(level, p) != null;
+        boolean ok = Director.start(name, p.serverLevel(), p);
+        String need = switch (name) {
+            case "window" -> " Stand under a roof near glass that has open sky outside.";
+            case "door" -> " Stand near a closed wooden door.";
+            case "mine" -> " Stand in a cave with solid stone around you.";
+            default -> " Try open, flat ground.";
         };
-        p.sendSystemMessage(Component.literal(ok ? "Started " + name + " (needs night, survival)" : "No suitable spot nearby"));
+        p.sendSystemMessage(Component.literal(ok ? "Started " + name + " (needs night and survival)" : "Couldn't start." + need));
         return ok ? 1 : 0;
     }
 
