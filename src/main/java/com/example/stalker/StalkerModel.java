@@ -197,6 +197,18 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
         }
         RoundMesh.jaw = mode == StalkerEntity.Mode.CHASE ? 0.45F + Mth.sin(age * 0.9F) * 0.15F
                 : mode == StalkerEntity.Mode.EAT ? Math.abs(Mth.sin(age * 0.45F)) * 0.5F : 0.04F;
+        if (mode == StalkerEntity.Mode.POINT) {
+            armR.xRot = -1.57F; armR.zRot = 0; armR.yRot = 0; foreR.xRot = 0; foreR.zRot = 0;
+            head.zRot = 0.4F;
+        } else if (mode == StalkerEntity.Mode.HALL) {
+            head.zRot = 0.55F; armR.xRot = armL.xRot = -0.15F;
+        }
+        if (e.isClimbing()) {
+            float claw = Mth.sin(age * 0.9F);
+            armR.xRot = -2.8F + claw * 0.6F; armL.xRot = -2.8F - claw * 0.6F;
+            thighR.xRot = -1.0F - claw * 0.5F; thighL.xRot = -1.0F + claw * 0.5F;
+            torso.xRot = 0.1F; head.xRot = -0.7F;
+        }
         if (e.isGrabbing() && !e.isCarrying()) {
             // stands tall, lifts the victim's head to its mouth, rears back, chomps, then spits
             float t = age - e.grabStart;

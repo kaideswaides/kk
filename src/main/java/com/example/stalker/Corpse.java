@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /** Scenery: a pile, a single body, or one half of a player. */
 public class Corpse extends Entity {
-    public enum Kind { PILE, BODY, TOP, BOTTOM, BLOOD, HEADLESS, HEAD, NECK_BODY }
+    public enum Kind { PILE, BODY, TOP, BOTTOM, BLOOD, HEADLESS, HEAD, NECK_BODY, TOM, STAIN, WALL, CHAIR }
 
     private static final EntityDataAccessor<Integer> KIND =
             SynchedEntityData.defineId(Corpse.class, EntityDataSerializers.INT);
@@ -50,10 +50,38 @@ public class Corpse extends Entity {
     @Override
     public void tick() {
         super.tick();
+        if (!level().isClientSide && kind() == Kind.TOM) cellar((ServerLevel) level());
         if (!level().isClientSide && kind() == Kind.HEADLESS && tickCount > 200) discard();
         if (!level().isClientSide && (kind() == Kind.BLOOD || kind() == Kind.HEAD || kind() == Kind.NECK_BODY) && tickCount > 2400) discard(); // trail fades after 2 minutes
         // Player halves clean themselves up after a minute
         if (!level().isClientSide && (kind() == Kind.TOP || kind() == Kind.BOTTOM) && tickCount > 1200) discard();
+    }
+
+    private long lastScare;
+    private final java.util.Set<UUID> beenDown = new java.util.HashSet<>();
+
+    /** Flickers the lamp above Tom, and shows the stalker to whoever climbs back up. */
+    private void cellar(ServerLevel level) {
+        if (level.getNearestPlayer(this, 16) == null) return;
+        var lamp = blockPosition().above(3);
+        var state = level.getBlockState(lamp);
+        if (tickCount % 3 == 0 && state.is(net.minecraft.world.level.block.Blocks.REDSTONE_LAMP)) {
+            boolean lit = random.nextFloat() < 0.65F;
+            level.setBlock(lamp, state.setValue(net.minecraft.world.level.block.RedstoneLampBlock.LIT, lit), 18);
+        }
+        if (lastScare != 0 && level.getGameTime() - lastScare < 6000) return;
+        for (var p : level.players()) {
+            // only on the way back up, after they have stood on the cellar floor
+            if (p.getY() < getY() + 0.3 && p.distanceToSqr(this) < 25) beenDown.add(p.getUUID());
+            boolean onStairs = beenDown.contains(p.getUUID()) && Math.abs(p.getX() - getX() - 4) < 0.9 && p.getY() > getY() + 0.9
+                    && p.getY() < getY() + 3.5 && Math.abs(p.getZ() - getZ()) < 2.6;
+            if (!onStairs || p.isSpectator()) continue;
+            var e = Director.summonAt(level, p, position().add(4, 5, -3));
+            if (e != null) e.apparition(StalkerEntity.Mode.POINT, p);
+            lastScare = level.getGameTime();
+            beenDown.clear();
+            return;
+        }
     }
 
     @Override

@@ -61,12 +61,50 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
         }
     }
 
+    /** A chair that rocks on its own. */
+    private static void chair(Corpse c, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
+        var blocks = net.minecraft.client.Minecraft.getInstance().getBlockRenderer();
+        pose.pushPose();
+        pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
+        pose.mulPose(Axis.XP.rotationDegrees(net.minecraft.util.Mth.sin((c.tickCount + partial) * 0.07F
+                + c.getId()) * 7));
+        var seat = net.minecraft.world.level.block.Blocks.SPRUCE_STAIRS.defaultBlockState()
+                .setValue(net.minecraft.world.level.block.StairBlock.FACING, net.minecraft.core.Direction.NORTH);
+        var wood = net.minecraft.world.level.block.Blocks.DARK_OAK_PLANKS.defaultBlockState();
+        pose.pushPose();
+        pose.translate(-0.4F, 0.12F, -0.4F);
+        pose.scale(0.8F, 0.8F, 0.8F);
+        blocks.renderSingleBlock(seat, pose, buffer, light, OverlayTexture.NO_OVERLAY);
+        pose.popPose();
+        for (float x : new float[]{-0.38F, 0.28F}) { // the two rockers
+            pose.pushPose();
+            pose.translate(x, 0.03F, -0.6F);
+            pose.scale(0.1F, 0.09F, 1.2F);
+            blocks.renderSingleBlock(wood, pose, buffer, light, OverlayTexture.NO_OVERLAY);
+            pose.popPose();
+        }
+        pose.popPose();
+    }
+
     @Override
     public void render(Corpse c, float yaw, float partial, PoseStack pose, MultiBufferSource buffer, int light) {
         model.young = false; // the default draws baby proportions
         Corpse.Kind kind = c.kind();
         float lift = 0.012F + Math.floorMod(c.getId(), 8) * 0.001F;
-        if (kind == Corpse.Kind.BLOOD) {
+        if (kind == Corpse.Kind.CHAIR) {
+            chair(c, partial, pose, buffer, light);
+            return;
+        }
+        if (kind == Corpse.Kind.WALL) {
+            pose.pushPose();
+            pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
+            pose.mulPose(Axis.XP.rotationDegrees(90));
+            pool(pose, buffer, light, 0.8F, 0);
+            pose.popPose();
+            return;
+        }
+        if (kind == Corpse.Kind.TOM) pool(pose, buffer, light, 1.8F, lift);
+        if (kind == Corpse.Kind.BLOOD || kind == Corpse.Kind.STAIN) {
             pose.pushPose();
             pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
             pool(pose, buffer, light, 0.45F, lift);
@@ -116,6 +154,11 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
                 model.leftPants.copyFrom(model.leftLeg);  model.rightPants.copyFrom(model.rightLeg);
             }
             model.head.visible = model.hat.visible = upper && kind != Corpse.Kind.NECK_BODY;
+            if (kind == Corpse.Kind.TOM) { // one arm is missing
+                model.rightArm.visible = model.rightSleeve.visible = false;
+                skin = new ResourceLocation(StalkerMod.ID, "textures/entity/tom.png");
+                vertices = buffer.getBuffer(RenderType.entityCutoutNoCull(skin));
+            }
             pose.pushPose();
             pose.mulPose(Axis.YP.rotationDegrees(-c.getYRot()));
             if (!half) {

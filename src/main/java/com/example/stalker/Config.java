@@ -8,8 +8,8 @@ import java.util.Map;
 /** config/stalker-common.toml */
 public class Config {
     private static final ForgeConfigSpec.Builder B = new ForgeConfigSpec.Builder();
-    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES;
-    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE;
+    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES, SIGN_COOLDOWN;
+    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE, SIGN_CHANCE, HALL_CHANCE;
     public static final ForgeConfigSpec.BooleanValue ROUNDED;
     private static final Map<String, ForgeConfigSpec.IntValue> WEIGHTS = new HashMap<>();
     public static final ForgeConfigSpec SPEC;
@@ -24,6 +24,9 @@ public class Config {
         PILE_CHANCE = B.comment("Chance every 10 seconds at night of a corpse pile").defineInRange("corpsePileChance", 0.02, 0.0, 1.0);
         HOUSE_CHANCE = B.comment("Chance every 10 seconds outdoors that the abandoned house appears").defineInRange("houseChance", 0.004, 0.0, 1.0);
         MAX_HOUSES = B.comment("Most houses per world").defineInRange("maxHouses", 1, 0, 20);
+        SIGN_CHANCE = B.comment("Chance that something you do gets a sign").defineInRange("signChance", 0.25, 0.0, 1.0);
+        SIGN_COOLDOWN = B.comment("Fewest seconds between signs").defineInRange("secondsBetweenSigns", 300, 0, 100000);
+        HALL_CHANCE = B.comment("Chance of the hallway sighting on entering a cave").defineInRange("hallwayChance", 0.35, 0.0, 1.0);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
         for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "behind", "window", "door", "mine"}) {
             WEIGHTS.put(name, B.defineInRange(name, 10, 0, 100));

@@ -44,6 +44,7 @@ public class StalkerMod {
     public static final RegistryObject<SoundEvent> GIGGLE = sound("giggle");
     public static final RegistryObject<SoundEvent> CHASE = sound("chase");
     public static final RegistryObject<SoundEvent> SCREAM = sound("scream");
+    public static final RegistryObject<SoundEvent> CAVE = sound("cave");
 
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
@@ -68,7 +69,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal", "house"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")

@@ -92,6 +92,39 @@ public class Director {
         return true;
     }
 
+    /** Stands it at the far end of the longest clear passage in front of the player. */
+    static boolean hallway(ServerLevel level, ServerPlayer p) {
+        BlockPos best = null;
+        double score = 0;
+        for (Direction d : Direction.Plane.HORIZONTAL) {
+            BlockPos at = p.blockPosition(), far = null;
+            int length = 0;
+            for (int i = 1; i <= 24; i++) {
+                BlockPos next = at.relative(d);
+                if (!open(level, next)) next = open(level, next.below()) ? next.below() : next.above();
+                if (!open(level, next)) break;
+                at = next;
+                if (i >= 7 && !level.canSeeSky(at)) { far = at; length = i; }
+            }
+            double s = far == null ? 0 : length + 20 * (1 + p.getLookAngle().dot(Vec3.atLowerCornerOf(d.getNormal())));
+            if (s > score) { score = s; best = far; }
+        }
+        if (best == null) return false;
+        StalkerEntity e = summon(level, p, Vec3.atBottomCenterOf(best));
+        if (e == null) return false;
+        e.apparition(StalkerEntity.Mode.HALL, p);
+        return true;
+    }
+
+    private static boolean open(ServerLevel level, BlockPos at) {
+        return level.getBlockState(at.below()).isFaceSturdy(level, at.below(), Direction.UP)
+                && level.getBlockState(at).getCollisionShape(level, at).isEmpty()
+                && level.getBlockState(at.above()).getCollisionShape(level, at.above()).isEmpty()
+                && level.getFluidState(at).isEmpty();
+    }
+
+    static StalkerEntity summonAt(ServerLevel level, ServerPlayer p, Vec3 at) { return summon(level, p, at); }
+
     static boolean start(String name, ServerLevel level, ServerPlayer p) {
         boolean ok = switch (name) {
             case "mimic" -> mimic(level, p);
@@ -105,9 +138,20 @@ public class Director {
             case "pile" -> pile(level, p) != null;
             case "animal" -> animal(level, p);
             case "house" -> House.tryBuild(level, p);
+            case "hallway" -> hallway(level, p);
+            case "sign" -> {
+                BlockPos at = p.blockPosition().relative(p.getDirection(), 3);
+                p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).remove("stalkerSign");
+                Signs.leave(p, "seen", at);
+                yield true;
+            }
             default -> behind(level, p);
         };
-        if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")) scream(level, p); // animals scream on emerging
+        if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")) {
+            if (name.equals("mine")) level.playSound(null, p.getX(), p.getY(), p.getZ(), StalkerMod.CAVE.get(),
+                    SoundSource.HOSTILE, 1.3F, 1F);
+            else if (!name.equals("hallway") && !name.equals("sign")) scream(level, p);
+        } // animals scream on emerging
         return ok;
     }
 
