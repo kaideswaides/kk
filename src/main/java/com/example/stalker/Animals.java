@@ -15,15 +15,7 @@ import net.minecraftforge.fml.common.Mod;
 @Mod.EventBusSubscriber(modid = StalkerMod.ID)
 public class Animals {
     static final String TAG = "stalkerDisguise";
-    /** Max health is sent to clients, so a tiny modifier tells them which mobs to give the face. */
-    static final java.util.UUID MARK = java.util.UUID.fromString("6f1c2b7e-8a4d-4f7b-9c55-1d2e3f4a5b6c");
-
-    static void mark(Mob m) {
-        m.getPersistentData().putBoolean(TAG, true);
-        m.getAttribute(net.minecraft.world.entity.ai.attributes.Attributes.MAX_HEALTH).addPermanentModifier(
-                new net.minecraft.world.entity.ai.attributes.AttributeModifier(MARK, "stalker", 0.01,
-                        net.minecraft.world.entity.ai.attributes.AttributeModifier.Operation.ADDITION));
-    }
+    static void mark(Mob m) { m.getPersistentData().putBoolean(TAG, true); }
 
     static boolean isDisguise(Entity e) { return e.getPersistentData().getBoolean(TAG); }
 

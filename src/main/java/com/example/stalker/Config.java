@@ -8,9 +8,9 @@ import java.util.Map;
 /** config/stalker-common.toml */
 public class Config {
     private static final ForgeConfigSpec.Builder B = new ForgeConfigSpec.Builder();
-    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES, SIGN_COOLDOWN;
-    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE, SIGN_CHANCE, HALL_CHANCE;
-    public static final ForgeConfigSpec.BooleanValue ROUNDED;
+    public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES, SIGN_COOLDOWN, DAY_MIMICS, CONTACT_DAYS, DAYS_PER_STAGE;
+    public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE, SIGN_CHANCE, HALL_CHANCE, HOME_CHANCE, VISIT_CHANCE, RARE_CHANCE, PARANOIA;
+    public static final ForgeConfigSpec.BooleanValue ROUNDED, STAGES;
     private static final Map<String, ForgeConfigSpec.IntValue> WEIGHTS = new HashMap<>();
     public static final ForgeConfigSpec SPEC;
 
@@ -27,8 +27,16 @@ public class Config {
         SIGN_CHANCE = B.comment("Chance that something you do gets a sign").defineInRange("signChance", 0.25, 0.0, 1.0);
         SIGN_COOLDOWN = B.comment("Fewest seconds between signs").defineInRange("secondsBetweenSigns", 300, 0, 100000);
         HALL_CHANCE = B.comment("Chance of the hallway sighting on entering a cave").defineInRange("hallwayChance", 0.35, 0.0, 1.0);
+        DAY_MIMICS = B.comment("Daytime mimics per player per day").defineInRange("dayMimicsPerDay", 1, 0, 5);
+        HOME_CHANCE = B.comment("Chance of Someone Was Here when returning home").defineInRange("someoneWasHereChance", 0.1, 0.0, 1.0);
+        VISIT_CHANCE = B.comment("Chance of The House Visit on waking").defineInRange("houseVisitChance", 0.03, 0.0, 1.0);
+        RARE_CHANCE = B.comment("Chance every 10 seconds at night of Hunt, Empty World or First Contact").defineInRange("rareEventChance", 0.0006, 0.0, 1.0);
+        CONTACT_DAYS = B.comment("Days before First Contact can repeat").defineInRange("firstContactCooldownDays", 30, 1, 1000);
+        STAGES = B.comment("Grow more aggressive as the world ages; false = everything from day one").define("stages", true);
+        DAYS_PER_STAGE = B.comment("In-game days before the next stage").defineInRange("daysPerStage", 3, 1, 100);
+        PARANOIA = B.comment("How often fake sounds and sights happen; 0 = never").defineInRange("paranoia", 1.0, 0.0, 10.0);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "behind", "window", "door", "mine"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "observer", "window", "door", "mine"}) {
             WEIGHTS.put(name, B.defineInRange(name, 10, 0, 100));
         }
         B.pop().push("visuals");

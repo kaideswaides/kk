@@ -23,19 +23,6 @@ public class ClientSetup {
     static final ModelLayerLocation LAYER = new ModelLayerLocation(new ResourceLocation(StalkerMod.ID, "stalker"), "main");
 
     @SubscribeEvent
-    @SuppressWarnings({"unchecked", "rawtypes"})
-    public static void faces(EntityRenderersEvent.AddLayers e) {
-        net.minecraft.world.entity.EntityType[] types = {net.minecraft.world.entity.EntityType.VILLAGER,
-                net.minecraft.world.entity.EntityType.PIG, net.minecraft.world.entity.EntityType.COW,
-                net.minecraft.world.entity.EntityType.SHEEP, net.minecraft.world.entity.EntityType.CHICKEN};
-        String[] names = {"villager", "pig", "cow", "sheep", "chicken"};
-        for (int i = 0; i < types.length; i++) {
-            net.minecraft.client.renderer.entity.LivingEntityRenderer renderer = e.getRenderer(types[i]);
-            if (renderer != null) renderer.addLayer(new AnimalFace(renderer, names[i]));
-        }
-    }
-
-    @SubscribeEvent
     public static void layers(EntityRenderersEvent.RegisterLayerDefinitions e) {
         e.registerLayerDefinition(LAYER, StalkerModel::createLayer);
     }
@@ -108,7 +95,7 @@ public class ClientSetup {
             dragged.leftPants.copyFrom(dragged.leftLeg); dragged.rightPants.copyFrom(dragged.rightLeg);
             float bodyYaw = net.minecraft.util.Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot);
             pose.pushPose();
-            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(-bodyYaw));
+            pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180 - bodyYaw));
             pose.translate(0, 0.46F, 0.75F);                              // ankles in its hands
             pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(105));   // head trails on the ground
             pose.scale(-CorpseRenderer.SIZE, -CorpseRenderer.SIZE, CorpseRenderer.SIZE);

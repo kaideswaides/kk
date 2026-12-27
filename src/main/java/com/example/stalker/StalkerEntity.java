@@ -31,7 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class StalkerEntity extends Monster {
-    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT }
+    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT, OBSERVE, WATCH, HUNT, CONTACT }
 
     private static final EntityDataAccessor<Boolean> GRABBING =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
@@ -41,7 +41,10 @@ public class StalkerEntity extends Monster {
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
     /** Players currently in its grip; nothing else may hurt them. */
     static final java.util.Set<UUID> HELD = java.util.concurrent.ConcurrentHashMap.newKeySet();
-    private Vec3 runDir;
+    private Vec3 runDir, lastPos;
+    private int stuck, lifetime = 500;
+    private double fleeAt = 12;
+    private boolean canDig;
     private static final EntityDataAccessor<Integer> MODE =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Optional<UUID>> DISGUISE =
@@ -54,6 +57,8 @@ public class StalkerEntity extends Monster {
     private float healthAtGrab;
     private Vec3 holdAt;
     private BlockPos doorPos, mining;
+    private Vec3 outside;
+    private final java.util.List<Vec3> exit = new java.util.ArrayList<>();
     private int punches;
 
     public StalkerEntity(EntityType<? extends Monster> type, Level level) {
@@ -128,10 +133,76 @@ public class StalkerEntity extends Monster {
             p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 8, 0, false, false));
             play(SoundEvents.LEVER_CLICK, 2F);
         }
-        if (modeTime >= (mode == Mode.HALL ? 45 : 25) || dist < 4) {
+        if (mode == Mode.OBSERVE && looking(p, 0.95)) stared++;
+        boolean done = switch (mode) {
+            case HALL -> modeTime >= 45 || dist < 4;
+            case POINT -> modeTime >= 25 || dist < 4;
+            case OBSERVE -> dist < fleeAt || stared > 120 || modeTime > lifetime;
+            case WATCH -> modeTime >= 100; // five seconds, never attacks
+            default -> modeTime >= 10;
+        };
+        if (!done) return;
+        if (mode == Mode.HALL || mode == Mode.POINT) {
             p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 40, 0, false, false));
             play(StalkerMod.BREATH.get(), 1.5F);
-            discard();
+        }
+        discard();
+    }
+
+    void observe(ServerPlayer p, double flee, int ticks) {
+        fleeAt = flee;
+        lifetime = ticks;
+        apparition(Mode.OBSERVE, p);
+    }
+
+    /** Trails at a distance and rushes closer whenever the player looks away. */
+    private void huntTick(ServerPlayer p, double dist) {
+        getLookControl().setLookAt(p, 60, 60);
+        unstick(p);
+        if (looking(p, 0.6) && p.hasLineOfSight(this)) {
+            getNavigation().stop();
+        } else if (dist < 7) {
+            startChase(p, false);
+        } else if (modeTime % 10 == 0) {
+            boolean sprint = modeTime % 200 < 50;
+            if (dist > 18 || sprint) getNavigation().moveTo(p, sprint ? 1.45 : 0.9);
+            else getNavigation().stop();
+        }
+        if (modeTime % 240 == 100) play(StalkerMod.BREATH.get(), 2F);
+        if (modeTime > 3600 || dist > 64) vanish();
+    }
+
+    /** Claws its way out, only when buried or when it has stopped making progress. */
+    private void unstick(ServerPlayer p) {
+        if (tickCount % 20 != 0) return;
+        boolean buried = isInWall();
+        boolean trying = !getNavigation().isDone() || horizontalCollision;
+        stuck = trying && lastPos != null && position().distanceToSqr(lastPos) < 0.25 ? stuck + 1 : 0;
+        lastPos = position();
+        if (!buried && stuck < 2) return;
+        BlockPos at = blockPosition();
+        if (!buried) {
+            double dx = p.getX() - getX(), dz = p.getZ() - getZ();
+            at = at.relative(Math.abs(dx) > Math.abs(dz) ? (dx > 0 ? Direction.EAST : Direction.WEST)
+                    : (dz > 0 ? Direction.SOUTH : Direction.NORTH));
+        }
+        boolean dug = false;
+        if (level().getGameRules().getBoolean(net.minecraft.world.level.GameRules.RULE_MOBGRIEFING)) {
+            for (int y = 0; y < 3; y++) {
+                BlockPos b = at.above(y);
+                if (!level().getBlockState(b).getCollisionShape(level(), b).isEmpty() && Director.soft(level(), b)) {
+                    level().destroyBlock(b, true);
+                    dug = true;
+                }
+            }
+        }
+        if (dug) {
+            swing(InteractionHand.MAIN_HAND);
+            stuck = 0;
+        } else if (buried || stuck > 4) { // never breaks player builds: slips elsewhere instead
+            Vec3 free = Director.near((ServerLevel) level(), p, 8, 16);
+            if (free != null) moveTo(free.x, free.y, free.z);
+            stuck = 0;
         }
     }
 
@@ -159,19 +230,21 @@ public class StalkerEntity extends Monster {
         setCustomName(Component.literal(copied.getGameProfile().getName()));
         setCustomNameVisible(true);
         target = follow;
+        daylight = canDig = true; // may be out by day
         setMode(Mode.MIMIC);
         holdRandomItem();
     }
 
     public void knockAt(BlockPos door) {
         doorPos = door;
+        outside = position();
         setMode(Mode.DOOR);
     }
 
     private void dropBody() {
         Vec3 f = Vec3.directionFromRotation(0, yBodyRot);
         // same skin, and the feet stay where its hands were
-        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().add(f.scale(1.95)), yBodyRot, null)
+        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().subtract(f.scale(1.95)), yBodyRot + 180, null)
                 .setSeed(getId());
     }
 
@@ -206,7 +279,8 @@ public class StalkerEntity extends Monster {
             case PRAISE, EAT, DRAG -> ritualTick(mode, p, dist);
             case DOOR, REACH -> doorTick(p);
             case MINE -> mineTick(p, dist);
-            case HALL, POINT -> apparitionTick(mode, p, dist);
+            case HALL, POINT, OBSERVE, WATCH, CONTACT -> apparitionTick(mode, p, dist);
+            case HUNT -> huntTick(p, dist);
             default -> stalkTick(mode, p, dist);
         }
     }
@@ -221,6 +295,7 @@ public class StalkerEntity extends Monster {
     /** Walks up like a friend, waves by crouching, edges closer, then breaks into a sprint. */
     private void mimicTick(ServerPlayer p, double dist) {
         getLookControl().setLookAt(p, 60, 60);
+        unstick(p);
         if (rushing) {
             setPose(Pose.STANDING);
             setSprinting(true);
@@ -283,6 +358,7 @@ public class StalkerEntity extends Monster {
     }
 
     private void chaseTick(ServerPlayer p, double dist) {
+        if (canDig) unstick(p);
         getLookControl().setLookAt(p, 60, 60);
         if (modeTime == 1 || modeTime % 160 == 0) {
             stopMusic();
@@ -301,18 +377,12 @@ public class StalkerEntity extends Monster {
             return;
         }
         if (modeTime > 900 || (mode != Mode.DRAG && (body == null || body.isRemoved()))) { vanish(); return; }
-        getNavigation().stop();
         if (mode == Mode.DRAG) {
-            // walks backwards, facing the body it is pulling, away from the player
-            Vec3 away = position().subtract(p.position()).multiply(1, 0, 1).normalize();
-            faceAt(getX() - away.x, getZ() - away.z);
-            move(MoverType.SELF, new Vec3(away.x * 0.055, 0, away.z * 0.055));
-            if (modeTime % 18 == 0) play(SoundEvents.GRAVEL_STEP, 1.2F);
-            if (modeTime % 6 == 0) {
-                Vec3 under = position().add(Vec3.directionFromRotation(0, getYRot()).scale(1.5));
-                Corpse.spawn((ServerLevel) level(), Corpse.Kind.BLOOD, under, random.nextInt(360), null);
-            }
-        } else {
+            dragTick(p);
+            return;
+        }
+        getNavigation().stop();
+        {
             faceAt(body.getX(), body.getZ());
             if (mode == Mode.EAT && modeTime % 15 == 0) {
                 play(SoundEvents.GENERIC_EAT, 1.5F);
@@ -322,35 +392,88 @@ public class StalkerEntity extends Monster {
         }
     }
 
-    /** Knocks, opens the door, reaches in, then snatches its arm back and is gone. */
+    private int pause;
+
+    /** Goes where it likes, hauling the body behind it, stopping now and then to look or feed. */
+    private void dragTick(ServerPlayer p) {
+        if (pause > 0) {
+            pause--;
+            getNavigation().stop();
+            if (pause > 20) getLookControl().setLookAt(p, 30, 30);
+            return;
+        }
+        if (random.nextInt(160) == 0) {
+            pause = 30 + random.nextInt(40);
+            play(random.nextBoolean() ? StalkerMod.BREATH.get() : SoundEvents.GENERIC_EAT, 1.5F);
+            return;
+        }
+        boolean blocked = false;
+        if (tickCount % 30 == 0) {
+            blocked = lastPos != null && position().distanceToSqr(lastPos) < 0.2;
+            lastPos = position();
+        }
+        if (blocked || getNavigation().isDone()) {
+            Vec3 to = net.minecraft.world.entity.ai.util.DefaultRandomPos.getPos(this, 12, 4);
+            if (to != null) getNavigation().moveTo(to.x, to.y, to.z, 0.5);
+            if (blocked && onGround()) getJumpControl().jump();
+        }
+        if (modeTime % 18 == 0) play(SoundEvents.GRAVEL_STEP, 1.2F);
+        if (modeTime % 6 == 0) {
+            Vec3 behind = position().subtract(Vec3.directionFromRotation(0, yBodyRot).scale(1.5));
+            Corpse.spawn((ServerLevel) level(), Corpse.Kind.BLOOD, behind, random.nextInt(360), null);
+        }
+    }
+
+    /** Knocks, bursts in, seizes whoever it can reach and runs back out with them. */
     private void doorTick(ServerPlayer p) {
         getNavigation().stop();
-        faceAt(doorPos.getX() + 0.5, doorPos.getZ() + 0.5);
         BlockState state = level().getBlockState(doorPos);
-        if (!(state.getBlock() instanceof DoorBlock door)) { vanish(); return; }
-        if (modeTime == 20 || modeTime == 32 || modeTime == 44) {
-            swing(InteractionHand.MAIN_HAND);
-            play(SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR, 1.3F);
+        Vec3 doorway = Vec3.atBottomCenterOf(doorPos);
+        if (modeTime < 70) {
+            if (!(state.getBlock() instanceof DoorBlock)) { vanish(); return; }
+            faceAt(doorway.x, doorway.z);
+            if (modeTime == 20 || modeTime == 32 || modeTime == 44) {
+                swing(InteractionHand.MAIN_HAND);
+                play(SoundEvents.ZOMBIE_ATTACK_WOODEN_DOOR, 1.3F);
+            }
+            return;
         }
-        if (modeTime == 80) door.setOpen(this, level(), state, doorPos, true);
-        if (modeTime == 90) {
+        if (modeTime == 70) {
+            if (state.getBlock() instanceof DoorBlock door) {
+                door.setOpen(this, level(), state, doorPos, true);
+                ((ServerLevel) level()).sendParticles(new net.minecraft.core.particles.BlockParticleOption(
+                        net.minecraft.core.particles.ParticleTypes.BLOCK, state),
+                        doorway.x, doorway.y + 1, doorway.z, 80, 0.3, 0.7, 0.3, 0.1);
+            }
             entityData.set(MODE, Mode.REACH.ordinal());
-            play(StalkerMod.BREATH.get(), 2F);
+            play(SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, 2F);
+            play(StalkerMod.GIGGLE.get(), 2F);
         }
-        if (mode() == Mode.REACH && p.position().distanceTo(Vec3.atBottomCenterOf(doorPos)) < 3.0) {
+        // through the doorway first, then straight at them
+        boolean inside = position().subtract(doorway).dot(doorway.subtract(outside)) > 0.2;
+        boolean reachable = p.position().distanceTo(doorway) < 10;
+        if (!reachable || modeTime > 150) { vanish(); return; }
+        glide(inside ? p.position() : doorway.add(doorway.subtract(outside).scale(0.4)), 0.34);
+        if (inside && distanceTo(p) < 1.8) {
             ripper = false;
             startGrab(p);
             carryFrom = position();
-            runDir = position().subtract(Vec3.atBottomCenterOf(doorPos)).multiply(1, 0, 1).normalize();
+            exit.clear();
+            exit.add(doorway);
+            exit.add(outside);
+            runDir = outside.subtract(doorway).multiply(1, 0, 1).normalize();
             entityData.set(CARRYING, true);
             setMode(Mode.STALK);
-            return;
         }
-        if (modeTime == 135) entityData.set(MODE, Mode.DOOR.ordinal());
-        if (modeTime >= 140) {
-            door.setOpen(this, level(), level().getBlockState(doorPos), doorPos, false);
-            vanish();
-        }
+    }
+
+    /** Moves straight toward a point, ignoring the low door frame. */
+    private void glide(Vec3 to, double speed) {
+        Vec3 d = to.subtract(position());
+        Vec3 next = d.length() <= speed ? to : position().add(d.normalize().scale(speed));
+        faceAt(to.x, to.z);
+        moveTo(next.x, next.y, next.z);
+        setDeltaMovement(Vec3.ZERO);
     }
 
     /** Punches a narrow tunnel through natural stone and dirt toward the player. */
@@ -395,7 +518,12 @@ public class StalkerEntity extends Monster {
 
     private void stalkTick(Mode mode, ServerPlayer p, double dist) {
         getLookControl().setLookAt(p, 60, 60);
-        if (dist < 2.3 && hasLineOfSight(p)) { ripper = false; startGrab(p); return; }
+        if (dist < 2.3 && hasLineOfSight(p)) {
+            if (Stage.of(p) < 5) { vanish(); return; }
+            ripper = false;
+            startGrab(p);
+            return;
+        }
         if (mode == Mode.WINDOW) {
             // No line-of-sight test here: glass blocks that ray
             getNavigation().stop();
@@ -412,7 +540,10 @@ public class StalkerEntity extends Monster {
             faceAt(p.getX(), p.getZ());
             if (looking(p, 0.9) && p.hasLineOfSight(this)) stared++;
             if (stared > 30) vanish();
-            else if (dist < 8 || modeTime > 400) setMode(Mode.STALK);
+            else if (dist < 8 || modeTime > 400) {
+                if (Stage.of(p) >= 5) setMode(Mode.STALK);
+                else vanish();
+            }
         } else if (looking(p, 0.6) && p.hasLineOfSight(this)) {
             getNavigation().stop();
             setDeltaMovement(0, getDeltaMovement().y, 0);
@@ -485,6 +616,14 @@ public class StalkerEntity extends Monster {
     private void carryTick() {
         grabTime++;
         double gone = position().subtract(carryFrom).multiply(1, 0, 1).length();
+        if (!exit.isEmpty()) { // out the way it came in
+            glide(exit.get(0), 0.42);
+            if (position().distanceTo(exit.get(0)) < 0.1) exit.remove(0);
+            Vec3 ahead = Vec3.directionFromRotation(0, getYRot());
+            victim.connection.teleport(getX() + ahead.x * 0.6, getY() + 0.1, getZ() + ahead.z * 0.6, getYRot() + 180, 0);
+            victim.setDeltaMovement(Vec3.ZERO);
+            return;
+        }
         Vec3 step = gone >= 50 || grabTime > 200 ? null : runStep();
         if (step == null) { // far enough (or boxed in): stop and feed
             carryFrom = null;
@@ -569,6 +708,7 @@ public class StalkerEntity extends Monster {
         entityData.set(GRABBING, false);
         entityData.set(CARRYING, false);
         carryFrom = null;
+        exit.clear();
         if (victim != null) HELD.remove(victim.getUUID());
         victim = null;
     }
@@ -596,7 +736,9 @@ public class StalkerEntity extends Monster {
 
     @Override
     public boolean hurt(DamageSource source, float amount) {
-        if (!level().isClientSide && (mode() == Mode.HALL || mode() == Mode.POINT)) { discard(); return false; }
+        if (source.is(net.minecraft.world.damagesource.DamageTypes.IN_WALL)) return false;
+        if (!level().isClientSide && (mode() == Mode.HALL || mode() == Mode.POINT || mode() == Mode.OBSERVE
+                || mode() == Mode.WATCH || mode() == Mode.CONTACT)) { discard(); return false; }
         boolean hit = super.hurt(source, amount);
         if (hit && !level().isClientSide && isAlive() && !isGrabbing()
                 && source.getEntity() instanceof ServerPlayer p && valid(p)) {

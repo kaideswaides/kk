@@ -131,15 +131,12 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
                 foreR.xRot = foreL.xRot = -0.3F;
             }
         } else if (mode == StalkerEntity.Mode.DRAG) {
-            hips.y += 1.94F;
-            thighR.xRot = -1.11F + walk * 0.45F; thighL.xRot = -1.11F - walk * 0.45F;
-            shinR.xRot = 1.59F + Math.max(0, walk) * 0.4F; shinL.xRot = 1.59F + Math.max(0, -walk) * 0.4F;
-            footR.xRot = footL.xRot = -0.48F;
-            torso.xRot = 0.8F + Math.abs(walk) * 0.12F; // heaves with each step
-            head.xRot = -0.8F;
-            armR.xRot = armL.xRot = -0.27F;
-            armR.zRot = -0.6F; armL.zRot = 0.6F;
-            foreR.xRot = foreL.xRot = -1.48F;
+            hips.y += 1;
+            torso.xRot = 0.55F + Math.abs(walk) * 0.12F; // hunched, hauling it behind
+            head.xRot = -0.55F;
+            armR.xRot = armL.xRot = 0.65F;
+            armR.zRot = 0.12F; armL.zRot = -0.12F;
+            foreR.xRot = foreL.xRot = -0.1F;
         } else if (mode == StalkerEntity.Mode.CHASE) {
             torso.xRot += 0.35F;
             head.xRot -= 0.3F;
@@ -202,6 +199,12 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
             head.zRot = 0.4F;
         } else if (mode == StalkerEntity.Mode.HALL) {
             head.zRot = 0.55F; armR.xRot = armL.xRot = -0.15F;
+        }
+        if (mode == StalkerEntity.Mode.OBSERVE || mode == StalkerEntity.Mode.WATCH) {
+            head.zRot = 0.3F; armR.xRot = armL.xRot = -0.1F;
+        }
+        if (mode == StalkerEntity.Mode.CONTACT) {
+            RoundMesh.jaw = 1.1F; head.zRot = 0.3F + Mth.sin(age * 4F) * 0.2F;
         }
         if (e.isClimbing()) {
             float claw = Mth.sin(age * 0.9F);

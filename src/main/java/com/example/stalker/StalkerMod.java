@@ -45,6 +45,7 @@ public class StalkerMod {
     public static final RegistryObject<SoundEvent> CHASE = sound("chase");
     public static final RegistryObject<SoundEvent> SCREAM = sound("scream");
     public static final RegistryObject<SoundEvent> CAVE = sound("cave");
+    public static final RegistryObject<SoundEvent> DISTORT = sound("distort");
 
     private static RegistryObject<SoundEvent> sound(String name) {
         return SOUNDS.register(name, () -> SoundEvent.createVariableRangeEvent(new ResourceLocation(ID, name)));
@@ -69,9 +70,21 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "behind", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
+        e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("stage")
+                .requires(s -> s.hasPermission(2))
+                .then(Commands.argument("stage", com.mojang.brigadier.arguments.IntegerArgumentType.integer(0, 6))
+                        .executes(c -> {
+                            ServerPlayer p = c.getSource().getPlayerOrException();
+                            CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+                            tag.putInt("stalkerForce",
+                                    com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "stage"));
+                            p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+                            p.sendSystemMessage(Component.literal("Stalker stage: " + Stage.of(p)));
+                            return 1;
+                        }))));
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")
                 .then(Commands.literal("on").executes(c -> setVoice(c, true)))
                 .then(Commands.literal("off").executes(c -> setVoice(c, false))))

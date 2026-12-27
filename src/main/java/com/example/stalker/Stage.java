@@ -1,0 +1,33 @@
+package com.example.stalker;
+
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.stats.Stats;
+import net.minecraft.world.entity.player.Player;
+
+/** 1 Observation, 2 Presence, 3 Intrusion, 4 Intimidation, 5 Hunting, 6 Escalation. */
+public class Stage {
+    static int of(ServerPlayer p) {
+        if (!Config.STAGES.get()) return 6;
+        int forced = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getInt("stalkerForce");
+        if (forced > 0) return forced;
+        long days = p.server.overworld().getDayTime() / 24000;
+        return 1 + (int) Math.min(5, days / Config.DAYS_PER_STAGE.get());
+    }
+
+    /** Up to twice as busy the longer you stay alive (full after ten days). */
+    static double survival(ServerPlayer p) {
+        return 1 + Math.min(1, p.getStats().getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_DEATH)) / 240000.0);
+    }
+
+    static boolean allows(ServerPlayer p, String event) {
+        int first = switch (event) {
+            case "observer", "tree" -> 1;
+            case "window" -> 2;
+            case "eat", "praise", "drag", "home", "animal" -> 3;
+            case "mimic", "mine", "door", "hallway" -> 4;
+            case "hunt" -> 5;
+            default -> 6;
+        };
+        return of(p) >= first;
+    }
+}

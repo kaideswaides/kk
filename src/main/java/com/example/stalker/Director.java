@@ -37,9 +37,19 @@ public class Director {
         long time = level.getDayTime() % 24000, day = level.getDayTime() / 24000 + 1;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
 
-        if (time < 12000) { // daytime: only the animal disguise
+        if (time < 12000) { // daytime: the mimic and the animal disguise
+            int mimics = tag.getLong("stalkerMimicDay") == day ? tag.getInt("stalkerMimicCount") : 0;
+            if (mimics < Config.DAY_MIMICS.get() && time > 2000 && Stage.allows(p, "mimic")
+                    && (time > 9000 || p.getRandom().nextDouble() < Config.DAY_CHANCE.get() / 2)
+                    && level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()
+                    && start("mimic", level, p)) {
+                tag.putLong("stalkerMimicDay", day);
+                tag.putInt("stalkerMimicCount", mimics + 1);
+                p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+                return;
+            }
             int done = tag.getLong("stalkerDay") == day ? tag.getInt("stalkerDayCount") : 0;
-            if (done >= Config.DAY_EVENTS.get() || !level.canSeeSky(BlockPos.containing(p.getEyePosition()))) return;
+            if (done >= Config.DAY_EVENTS.get() || !Stage.allows(p, "animal") || !level.canSeeSky(BlockPos.containing(p.getEyePosition()))) return;
             if (done > 0 && level.getDayTime() - tag.getLong("stalkerDayLast") < 2400) return;
             // random moment, but forced late in the day so it is not skipped
             if (time < 8000 && p.getRandom().nextDouble() >= Config.DAY_CHANCE.get()) return;
@@ -53,19 +63,21 @@ public class Director {
             return;
         }
         if (!StalkerEntity.isNight(level)) return;
-        if (p.getRandom().nextDouble() < Config.PILE_CHANCE.get() && piles(level, p, 96).isEmpty()) pile(level, p);
+        if (Stage.of(p) >= 3 && p.getRandom().nextDouble() < Config.PILE_CHANCE.get() && piles(level, p, 96).isEmpty()) pile(level, p);
 
         int done = tag.getLong("stalkerNight") == day ? tag.getInt("stalkerCount") : 0;
-        if (done >= Config.NIGHT_EVENTS.get()) return;
+        int stage = Stage.of(p), base = Config.NIGHT_EVENTS.get();
+        int most = base == 0 ? 0 : stage <= 2 ? Math.max(1, base - 1) : stage == 6 ? base + 1 : base;
+        if (done >= most) return;
         if (done == 0 && time < 13000 + Config.FIRST_DELAY.get() * 20) return;
-        if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20) return;
+        if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20 / Stage.survival(p)) return;
         if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return;
 
         boolean outside = level.canSeeSky(BlockPos.containing(p.getEyePosition()));
         List<String> events = new ArrayList<>(outside
-                ? List.of("mimic", "eat", "praise", "drag", "tree", "behind")
+                ? List.of("mimic", "eat", "praise", "drag", "tree", "observer")
                 : List.of("window", "door", "mine"));
-        events.removeIf(n -> Config.weight(n) <= 0);
+        events.removeIf(n -> Config.weight(n) <= 0 || !Stage.allows(p, n));
         while (!events.isEmpty()) {
             // weighted pick; if that event has no suitable spot, try another
             int roll = p.getRandom().nextInt(events.stream().mapToInt(Config::weight).sum());
@@ -141,13 +153,21 @@ public class Director {
             case "hallway" -> hallway(level, p);
             case "sign" -> {
                 BlockPos at = p.blockPosition().relative(p.getDirection(), 3);
-                p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).remove("stalkerSign");
-                Signs.leave(p, "seen", at);
+                Signs.write(level, at, p, "I see you too.");
                 yield true;
             }
-            default -> behind(level, p);
+            case "observer" -> observer(level, p);
+            case "home" -> Events.someoneWasHere(level, p);
+            case "visit" -> Events.visit(level, p);
+            case "hunt" -> Events.hunt(level, p);
+            case "empty" -> Events.emptyWorld(level, p);
+            case "contact" -> Events.firstContact(level, p);
+            case "paranoia" -> Paranoia.fire(p, Stage.of(p));
+            default -> false;
         };
-        if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")) {
+        if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")
+                && !java.util.Set.of("observer", "home", "visit", "hunt", "empty", "contact").contains(name)
+                && !name.equals("paranoia")) {
             if (name.equals("mine")) level.playSound(null, p.getX(), p.getY(), p.getZ(), StalkerMod.CAVE.get(),
                     SoundSource.HOSTILE, 1.3F, 1F);
             else if (!name.equals("hallway") && !name.equals("sign")) scream(level, p);
@@ -256,8 +276,11 @@ public class Director {
     }
 
     static boolean mimic(ServerLevel level, ServerPlayer p) {
-        Vec3 at = hidden(level, p);
-        if (at == null) return false;
+        Vec3 at = near(level, p, 12, 24);
+        if (at == null) { // nowhere open: it starts in the ground and digs out
+            double angle = p.getRandom().nextDouble() * Math.PI * 2;
+            at = p.position().add(Math.cos(angle) * 12, 0, Math.sin(angle) * 12);
+        }
         List<ServerPlayer> others = new ArrayList<>(level.getServer().getPlayerList().getPlayers());
         others.remove(p);
         // Alone on the server, it copies you
@@ -318,17 +341,51 @@ public class Director {
         return false;
     }
 
-    private static boolean behind(ServerLevel level, ServerPlayer p) {
-        Vec3 back = p.getLookAngle().multiply(-1, 0, -1).normalize();
-        for (int i = 0; i < 12; i++) {
-            Vec3 at = p.position().add(back.scale(14 + p.getRandom().nextInt(12)))
-                    .add(p.getRandom().nextInt(9) - 4, 0, p.getRandom().nextInt(9) - 4);
-            for (int dy = 5; dy >= -5; dy--) {
+    /** The Distant Observer: watches from the trees, and each time it is a little closer. */
+    private static boolean observer(ServerLevel level, ServerPlayer p) {
+        CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
+        int stage = tag.getInt("stalkerStage") % 5;
+        int range = 40 - stage * 7;
+        Vec3 best = null;
+        for (int i = 0; i < 80; i++) {
+            Vec3 at = near(level, p, range - 3, range + 4);
+            if (at == null) continue;
+            Vec3 to = at.subtract(p.position()).normalize();
+            boolean inFront = to.dot(p.getLookAngle()) > 0.4;
+            BlockPos pos = BlockPos.containing(at);
+            boolean trees = BlockPos.betweenClosedStream(pos.offset(-3, 0, -3), pos.offset(3, 3, 3))
+                    .anyMatch(b -> level.getBlockState(b).is(BlockTags.LOGS));
+            if (best == null || inFront && trees) best = at;
+            if (inFront && trees) break;
+        }
+        if (best == null) return false;
+        StalkerEntity e = summon(level, p, best);
+        if (e == null) return false;
+        e.observe(p, range * 0.65, 600);
+        tag.putInt("stalkerStage", stage + 1);
+        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+        return true;
+    }
+
+    /** A standable spot between min and max blocks away, at whatever height the ground is. */
+    static Vec3 near(ServerLevel level, ServerPlayer p, int min, int max) {
+        for (int i = 0; i < 20; i++) {
+            double angle = p.getRandom().nextDouble() * Math.PI * 2;
+            double range = min + p.getRandom().nextInt(max - min + 1);
+            Vec3 at = p.position().add(Math.cos(angle) * range, 0, Math.sin(angle) * range);
+            for (int dy = 8; dy >= -8; dy--) {
                 BlockPos pos = BlockPos.containing(at).above(dy);
-                if (canStand(level, pos)) return spawn(level, p, Vec3.atBottomCenterOf(pos), StalkerEntity.Mode.STALK);
+                if (canStand(level, pos)) return Vec3.atBottomCenterOf(pos);
             }
         }
-        return false;
+        return null;
+    }
+
+    /** Natural blocks it is allowed to claw through. */
+    static boolean soft(Level level, BlockPos pos) {
+        BlockState s = level.getBlockState(pos);
+        return diggable(level, pos) || (level.getFluidState(pos).isEmpty()
+                && (s.is(BlockTags.SAND) || s.is(BlockTags.LEAVES) || s.is(Blocks.GRAVEL)));
     }
 
     private static boolean canStand(ServerLevel level, BlockPos pos) {

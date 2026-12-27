@@ -17,6 +17,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.DoubleBlockHalf;
 import net.minecraft.world.level.block.state.properties.BedPart;
 import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.Tags;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.saveddata.SavedData;
 
@@ -42,15 +46,20 @@ public class House {
 
     static boolean allowed(ServerLevel level) { return data(level).count < Config.MAX_HOUSES.get(); }
 
-    /** Looks for flat, untouched ground 30 to 55 blocks away and builds there. */
+    /** Builds 30 to 55 blocks away on any terrain, reshaping the ground around it to fit. */
     static boolean tryBuild(ServerLevel level, ServerPlayer p) {
         for (int i = 0; i < 40; i++) {
             double angle = p.getRandom().nextDouble() * Math.PI * 2, range = 30 + p.getRandom().nextInt(26);
-            BlockPos at = BlockPos.containing(p.getX() + Math.cos(angle) * range, p.getY(), p.getZ() + Math.sin(angle) * range);
-            if (!level.isLoaded(at.offset(-6, 0, -7)) || !level.isLoaded(at.offset(6, 0, 15))) continue;
-            int ground = level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, at.getX(), at.getZ()) - 1;
-            BlockPos origin = new BlockPos(at.getX() - 4, ground, at.getZ() - 5);
-            if (!clear(level, origin)) continue;
+            int ox = (int) Math.floor(p.getX() + Math.cos(angle) * range) - 4;
+            int oz = (int) Math.floor(p.getZ() + Math.sin(angle) * range) - 5;
+            if (!level.isLoaded(new BlockPos(ox - 5, 64, oz - 6)) || !level.isLoaded(new BlockPos(ox + 13, 64, oz + 23))) continue;
+            List<Integer> heights = new ArrayList<>();
+            for (int x = -1; x <= 9; x++)
+                for (int z = -2; z <= 19; z++) heights.add(ground(level, ox + x, oz + z));
+            Collections.sort(heights);
+            BlockPos origin = new BlockPos(ox, heights.get(heights.size() / 2), oz);
+            if (!safe(level, origin)) continue;
+            blend(level, origin);
             build(level, origin);
             Built b = data(level);
             b.count++;
@@ -60,24 +69,64 @@ public class House {
         return false;
     }
 
-    // Only natural ground with nothing but plants and leaves above, so player builds are never touched
-    private static boolean clear(ServerLevel level, BlockPos o) {
-        for (int x = -1; x <= 9; x++) {
-            for (int z = -2; z <= 19; z++) {
-                BlockState below = level.getBlockState(o.offset(x, -1, z));
-                BlockState floor = level.getBlockState(o.offset(x, 0, z));
-                if (!(floor.is(BlockTags.DIRT) || (below.is(BlockTags.DIRT) && floor.canBeReplaced()))) return false;
-                if (!floor.getFluidState().isEmpty()) return false;
-                for (int y = -5; y <= -1; y++) if (!level.getFluidState(o.offset(x, y, z)).isEmpty()) return false;
-                for (int y = 1; y <= 14; y++) {
-                    BlockState s = level.getBlockState(o.offset(x, y, z));
-                    boolean natural = s.canBeReplaced() || s.is(BlockTags.LEAVES) || s.is(BlockTags.FLOWERS)
-                            || (y == 1 && s.is(BlockTags.DIRT));
-                    if (!natural || !s.getFluidState().isEmpty()) return false;
+    /** Height of the soil itself, looking through trees and plants. */
+    private static int ground(ServerLevel level, int x, int z) {
+        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x,
+                level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) - 1, z);
+        while (pos.getY() > level.getMinBuildHeight()) {
+            BlockState s = level.getBlockState(pos);
+            if (!(s.is(BlockTags.LOGS) || s.is(BlockTags.LEAVES) || (s.canBeReplaced() && s.getFluidState().isEmpty()))) break;
+            pos.move(Direction.DOWN);
+        }
+        return pos.getY();
+    }
+
+    private static boolean natural(BlockState s) {
+        return s.isAir() || s.canBeReplaced() || s.is(BlockTags.LEAVES) || s.is(BlockTags.LOGS)
+                || s.is(BlockTags.FLOWERS) || s.is(BlockTags.DIRT) || s.is(BlockTags.SAND) || s.is(BlockTags.SNOW)
+                || s.is(BlockTags.ICE) || s.is(BlockTags.BASE_STONE_OVERWORLD) || s.is(Tags.Blocks.ORES)
+                || s.is(BlockTags.TERRACOTTA) || s.is(Blocks.GRAVEL) || s.is(Blocks.CLAY) || s.is(Blocks.SANDSTONE)
+                || s.is(Blocks.RED_SANDSTONE) || s.is(Blocks.PUMPKIN) || s.is(Blocks.SUGAR_CANE) || s.is(Blocks.CACTUS);
+    }
+
+    // Anything a player or a village made means this spot is skipped, so builds are never touched
+    private static boolean safe(ServerLevel level, BlockPos o) {
+        for (ServerPlayer p : level.players()) {
+            BlockPos bed = p.getRespawnPosition();
+            if (bed != null && bed.distSqr(o) < 48 * 48) return false;
+        }
+        for (BlockPos pos : BlockPos.betweenClosed(o.offset(-5, -6, -6), o.offset(13, 20, 23))) {
+            if (!natural(level.getBlockState(pos))) return false;
+        }
+        return true;
+    }
+
+    /** Levels the plot, puts footings under it and slopes the surroundings into the land. */
+    private static void blend(ServerLevel level, BlockPos o) {
+        BlockState top = level.getBlockState(new BlockPos(o.getX() - 4, ground(level, o.getX() - 4, o.getZ() + 8), o.getZ() + 8));
+        if (!(top.is(BlockTags.DIRT) || top.is(BlockTags.SAND) || top.is(BlockTags.BASE_STONE_OVERWORLD)))
+            top = Blocks.GRASS_BLOCK.defaultBlockState();
+        BlockState under = top.is(BlockTags.SAND) ? Blocks.SANDSTONE.defaultBlockState()
+                : top.is(BlockTags.BASE_STONE_OVERWORLD) ? top : Blocks.DIRT.defaultBlockState();
+        int floor = o.getY();
+        for (int x = -5; x <= 13; x++) {
+            for (int z = -6; z <= 23; z++) {
+                int out = Math.max(Math.max(-1 - x, x - 9), Math.max(-2 - z, z - 19));
+                int wx = o.getX() + x, wz = o.getZ() + z, h = ground(level, wx, wz);
+                int target = out <= 0 ? floor : floor + Math.max(-out, Math.min(out, h - floor));
+                if (out > 0 && target == h) continue; // already fits: leave its plants alone
+                for (int y = target + 1; y <= floor + 20; y++)
+                    level.setBlock(new BlockPos(wx, y, wz), Blocks.AIR.defaultBlockState(), 2);
+                level.setBlock(new BlockPos(wx, target, wz), top, 2);
+                for (int y = target - 1; y > target - 14; y--) {
+                    BlockPos pos = new BlockPos(wx, y, wz);
+                    BlockState s = level.getBlockState(pos);
+                    if (!s.canBeReplaced()) break;
+                    boolean rim = x == -1 || x == 9 || z == -2 || z == 19;
+                    level.setBlock(pos, out <= 0 && rim ? Blocks.MOSSY_COBBLESTONE.defaultBlockState() : under, 2);
                 }
             }
         }
-        return true;
     }
 
     private static void set(ServerLevel level, BlockPos o, int x, int y, int z, BlockState s) {

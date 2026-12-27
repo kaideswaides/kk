@@ -46,7 +46,7 @@ public class Signs {
 
     static void leave(ServerPlayer p, String why, BlockPos preferred) {
         ServerLevel level = p.serverLevel();
-        if (p.isCreative() || p.isSpectator()) return;
+        if (p.isCreative() || p.isSpectator() || Stage.of(p) < 3) return;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
         long now = level.getGameTime();
         if (tag.contains("stalkerSign") && now - tag.getLong("stalkerSign") < Config.SIGN_COOLDOWN.get() * 20L) return;
@@ -67,7 +67,7 @@ public class Signs {
         }
     }
 
-    private static void write(ServerLevel level, BlockPos at, ServerPlayer p, String text) {
+    static void write(ServerLevel level, BlockPos at, ServerPlayer p, String text) {
         float yaw = (float) Math.toDegrees(Math.atan2(p.getZ() - at.getZ() - 0.5, p.getX() - at.getX() - 0.5)) - 90;
         level.setBlock(at, Blocks.DARK_OAK_SIGN.defaultBlockState()
                 .setValue(StandingSignBlock.ROTATION, RotationSegment.convertToSegment(yaw)), 3);
@@ -143,7 +143,7 @@ public class Signs {
                 && level.getBrightness(net.minecraft.world.level.LightLayer.SKY, eye) < 8;
         boolean was = p.getPersistentData().getBoolean("stalkerUnder");
         p.getPersistentData().putBoolean("stalkerUnder", under);
-        if (!under || was || p.isCreative() || p.isSpectator()
+        if (!under || was || !Stage.allows(p, "hallway") || p.isCreative() || p.isSpectator()
                 || level.getDifficulty() == net.minecraft.world.Difficulty.PEACEFUL) return;
         long now = level.getGameTime(), last = p.getPersistentData().getLong("stalkerHall");
         if ((last != 0 && now - last < 6000) || p.getRandom().nextDouble() >= Config.HALL_CHANCE.get()) return;
