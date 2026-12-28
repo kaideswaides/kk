@@ -31,6 +31,7 @@ import java.util.Map;
 public class Signs {
     // "|" starts a new line on the sign
     private static final Map<String, String[]> LINES = Map.ofEntries(
+            Map.entry("dawn", new String[]{"I stayed|all night.", "Good morning.", "Sleep well?"}),
             Map.entry("seen", new String[]{"I see you too.", "You looked|for so long.", "Don't look|away again."}),
             Map.entry("torch", new String[]{"Your little|light helps me|find you.", "Leave it dark.|For me."}),
             Map.entry("door", new String[]{"I know how|to knock.", "Nice door.|Thin, too."}),

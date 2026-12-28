@@ -3,7 +3,7 @@ loaderVersion="[47,)"
 license="All Rights Reserved"
 [[mods]]
 modId="stalker"
-version="1.12.0"
+version="1.14.0"
 displayName="HUSHWRAITH"
 [[dependencies.stalker]]
 modId="voicechat"

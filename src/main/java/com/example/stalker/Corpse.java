@@ -16,7 +16,7 @@ import java.util.UUID;
 
 /** Scenery: a pile, a single body, or one half of a player. */
 public class Corpse extends Entity {
-    public enum Kind { PILE, BODY, TOP, BOTTOM, BLOOD, HEADLESS, HEAD, NECK_BODY, TOM, STAIN, WALL, CHAIR }
+    public enum Kind { PILE, BODY, TOP, BOTTOM, BLOOD, HEADLESS, HEAD, NECK_BODY, TOM, STAIN, WALL, CHAIR, LAID_TOP, LAID_BOTTOM }
 
     private static final EntityDataAccessor<Integer> KIND =
             SynchedEntityData.defineId(Corpse.class, EntityDataSerializers.INT);
@@ -52,7 +52,8 @@ public class Corpse extends Entity {
         super.tick();
         if (!level().isClientSide && kind() == Kind.TOM) cellar((ServerLevel) level());
         if (!level().isClientSide && kind() == Kind.HEADLESS && tickCount > 200) discard();
-        if (!level().isClientSide && (kind() == Kind.BLOOD || kind() == Kind.HEAD || kind() == Kind.NECK_BODY) && tickCount > 2400) discard(); // trail fades after 2 minutes
+        if (!level().isClientSide && (kind() == Kind.BLOOD || kind() == Kind.HEAD || kind() == Kind.NECK_BODY
+                || kind() == Kind.LAID_TOP || kind() == Kind.LAID_BOTTOM) && tickCount > 2400) discard(); // trail fades after 2 minutes
         // Player halves clean themselves up after a minute
         if (!level().isClientSide && (kind() == Kind.TOP || kind() == Kind.BOTTOM) && tickCount > 1200) discard();
     }

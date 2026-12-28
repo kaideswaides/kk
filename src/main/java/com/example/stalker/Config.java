@@ -9,6 +9,7 @@ import java.util.Map;
 public class Config {
     private static final ForgeConfigSpec.Builder B = new ForgeConfigSpec.Builder();
     public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES, SIGN_COOLDOWN, DAY_MIMICS, CONTACT_DAYS, DAYS_PER_STAGE;
+    public static final ForgeConfigSpec.DoubleValue DAY_SIGHTING, OMEN_CHANCE;
     public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE, SIGN_CHANCE, HALL_CHANCE, HOME_CHANCE, VISIT_CHANCE, RARE_CHANCE, PARANOIA;
     public static final ForgeConfigSpec.BooleanValue ROUNDED, STAGES, UI_EVENTS;
     private static final Map<String, ForgeConfigSpec.IntValue> WEIGHTS = new HashMap<>();
@@ -36,9 +37,11 @@ public class Config {
         DAYS_PER_STAGE = B.comment("In-game days before the next stage").defineInRange("daysPerStage", 3, 1, 100);
         PARANOIA = B.comment("How often fake sounds and sights happen; 0 = never").defineInRange("paranoia", 1.0, 0.0, 10.0);
         UI_EVENTS = B.comment("Screen and chat scares: fake messages, glitches, hidden hotbar").define("screenEvents", true);
+        DAY_SIGHTING = B.comment("Chance every 10 seconds of a daytime sighting").defineInRange("daySightingChance", 0.004, 0.0, 1.0);
+        OMEN_CHANCE = B.comment("Chance every 10 seconds of The Copy, The Unlocked Door or The Wrong Villager").defineInRange("omenChance", 0.0008, 0.0, 1.0);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
         for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "observer", "window", "door", "mine",
-                "walk", "dead", "peek", "wrong", "switch", "stranger"}) {
+                "stalk", "walk", "dead", "peek", "wrong", "switch", "stranger"}) {
             WEIGHTS.put(name, B.defineInRange(name, 10, 0, 100));
         }
         B.pop().push("visuals");

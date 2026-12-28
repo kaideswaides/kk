@@ -1,0 +1,1 @@
+{"parent": "stalker:seen", "display": {"icon": {"item": "minecraft:emerald"}, "title": "The Wrong Villager", "description": "That was not a villager.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}}

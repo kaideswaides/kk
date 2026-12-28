@@ -30,6 +30,8 @@ public class Stage {
             case "glitch", "hotbar", "replacement" -> 3;
             case "warning", "achievement", "deathmsg", "screenshot", "doppel" -> 4;
             case "coords" -> 5;
+            case "stalk" -> 2;
+            case "copy", "unlocked", "villager" -> 3;
             default -> 6;
         };
         return of(p) >= first;

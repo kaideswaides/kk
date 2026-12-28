@@ -37,7 +37,8 @@ public class Director {
         long time = level.getDayTime() % 24000, day = level.getDayTime() / 24000 + 1;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
 
-        if (time < 12000) { // daytime: the mimic and the animal disguise
+        if (time < 12000) { // daytime is never quite safe
+            if (daySighting(level, p, tag, day)) return;
             int mimics = tag.getLong("stalkerMimicDay") == day ? tag.getInt("stalkerMimicCount") : 0;
             if (mimics < Config.DAY_MIMICS.get() && time > 2000 && Stage.allows(p, "mimic")
                     && (time > 9000 || p.getRandom().nextDouble() < Config.DAY_CHANCE.get() / 2)
@@ -62,7 +63,23 @@ public class Director {
             }
             return;
         }
+        if (time < 13000) { // sunset: it gathers among the trees
+            if (tag.getLong("stalkerSunset") != day
+                    && level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) {
+                List<String> dusk = new ArrayList<>(List.of("switch", "tree", "observer"));
+                Collections.shuffle(dusk);
+                for (String name : dusk) {
+                    if (Stage.allows(p, name) && start(name, level, p)) {
+                        tag.putLong("stalkerSunset", day);
+                        p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+                        break;
+                    }
+                }
+            }
+            return;
+        }
         if (!StalkerEntity.isNight(level)) return;
+        boolean midnight = StalkerEntity.midnight(level);
         // once per home, rarely, something digs underneath it
         BlockPos home = p.getRespawnPosition();
         if (home != null && Stage.allows(p, "tunnel") && home.closerThan(p.blockPosition(), 24)
@@ -75,15 +92,17 @@ public class Director {
         int most = base == 0 ? 0 : stage <= 2 ? Math.max(1, base - 1) : stage == 6 ? base + 1 : base;
         int haunt = Haunts.haunting(p);
         if (haunt > 0 && most > 0) most++;
+        if (midnight && most > 0) most++;
         if (done >= most) return;
         if (done == 0 && time < 13000 + Config.FIRST_DELAY.get() * 20) return;
-        if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20 / Stage.survival(p)) return;
+        if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20 / Stage.survival(p) / (midnight ? 2 : 1)) return;
         if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return;
 
         boolean outside = sky(level, BlockPos.containing(p.getEyePosition()));
         List<String> events = new ArrayList<>(outside
                 ? List.of("mimic", "eat", "praise", "drag", "tree", "observer", "walk", "dead", "peek", "wrong", "switch", "stranger")
                 : List.of("window", "door", "mine"));
+        if (outside) events.add("stalk");
         events.removeIf(n -> Config.weight(n) <= 0 || !Stage.allows(p, n));
         while (!events.isEmpty()) {
             // weighted pick; if that event has no suitable spot, try another
@@ -100,6 +119,36 @@ public class Director {
                 return;
             }
         }
+    }
+
+    /** A rare glimpse in daylight, likelier when nobody else is near. */
+    private static boolean daySighting(ServerLevel level, ServerPlayer p, CompoundTag tag, long day) {
+        if (tag.getLong("stalkerGlimpse") == day) return false;
+        boolean alone = level.players().stream().noneMatch(o -> o != p && o.distanceToSqr(p) < 48 * 48);
+        if (p.getRandom().nextDouble() >= Config.DAY_SIGHTING.get() * (alone ? 2 : 1)) return false;
+        if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return false;
+        List<String> glimpses = new ArrayList<>(List.of("observer", "walk", "window"));
+        Collections.shuffle(glimpses);
+        for (String name : glimpses) {
+            if (Stage.allows(p, name) && start(name, level, p)) {
+                tag.putLong("stalkerGlimpse", day);
+                p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean stalk(ServerLevel level, ServerPlayer p) {
+        Vec3 back = p.getLookAngle().multiply(-1, 0, -1).normalize();
+        Vec3 at = null;
+        for (int i = 0; i < 16; i++) {
+            Vec3 next = near(level, p, 14, 26);
+            if (next == null) continue;
+            at = next;
+            if (next.subtract(p.position()).normalize().dot(back) > 0.4) break;
+        }
+        return at != null && spawn(level, p, at, StalkerEntity.Mode.STALK);
     }
 
     private static boolean animal(ServerLevel level, ServerPlayer p) {
@@ -180,10 +229,16 @@ public class Director {
             case "stranger" -> Haunts.stranger(level, p);
             case "tunnel" -> Haunts.tunnel(level, p);
             case "username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel" -> Screens.run(p, name);
+            case "stalk" -> stalk(level, p);
+            case "copy" -> Omens.copy(level, p);
+            case "unlocked" -> Omens.unlockedDoor(level, p);
+            case "villager" -> Omens.wrongVillager(level, p);
+            case "villagestare" -> Omens.villageStare(level, p);
             default -> false;
         };
         if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")
                 && !java.util.Set.of("observer", "home", "visit", "hunt", "empty", "contact").contains(name)
+                && !java.util.Set.of("stalk", "copy", "unlocked", "villager", "villagestare").contains(name)
                 && !java.util.Set.of("username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel").contains(name)
                 && !java.util.Set.of("walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel").contains(name)
                 && !name.equals("paranoia")) {
@@ -257,9 +312,9 @@ public class Director {
             double angle = p.getRandom().nextDouble() * Math.PI * 2, range = 16 + p.getRandom().nextInt(15);
             Vec3 at = p.position().add(Math.cos(angle) * range, 0, Math.sin(angle) * range);
             if (at.subtract(p.position()).normalize().dot(p.getLookAngle()) > 0.3) continue;
-            for (int dy = 6; dy >= -6; dy--) {
+            for (int dy : HEIGHTS) {
                 BlockPos pos = BlockPos.containing(at).above(dy);
-                if (canStand(level, pos) && sky(level, pos)) return Vec3.atBottomCenterOf(pos);
+                if (canStand(level, pos) && (i >= 30 || sky(level, pos))) return Vec3.atBottomCenterOf(pos);
             }
         }
         return null;
@@ -375,17 +430,24 @@ public class Director {
     }
 
     /** A standable spot between min and max blocks away, at whatever height the ground is. */
+    // level with the player first, then working further up and down
+    static final int[] HEIGHTS = new int[33];
+    static {
+        for (int i = 0; i < 33; i++) HEIGHTS[i] = i % 2 == 0 ? i / 2 : -(i + 1) / 2;
+    }
+
     static Vec3 near(ServerLevel level, ServerPlayer p, int min, int max) {
         for (int i = 0; i < 48; i++) {
             double angle = p.getRandom().nextDouble() * Math.PI * 2;
             double range = min + p.getRandom().nextInt(max - min + 1);
             Vec3 at = p.position().add(Math.cos(angle) * range, 0, Math.sin(angle) * range);
-            for (int dy = 16; dy >= -16; dy--) {
+            for (int dy : HEIGHTS) {
                 BlockPos pos = BlockPos.containing(at).above(dy);
                 if (canStand(level, pos)) return Vec3.atBottomCenterOf(pos);
             }
         }
-        return null;
+        // cramped terrain: settle for closer
+        return min > 4 ? near(level, p, 4, Math.max(8, min)) : null;
     }
 
     /** Natural blocks it is allowed to claw through. */
@@ -404,6 +466,7 @@ public class Director {
     // any footing and room for a body will do: slopes, roots, slabs, paths
     private static boolean canStand(ServerLevel level, BlockPos pos) {
         return !level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()
+                && !level.getBlockState(pos.below()).is(BlockTags.LEAVES)
                 && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
                 && level.getFluidState(pos).isEmpty();

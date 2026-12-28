@@ -47,9 +47,10 @@ class Haunts {
     }
 
     private static Vec3 stand(ServerLevel level, Vec3 near) {
-        for (int dy = 4; dy >= -8; dy--) {
+        for (int dy : Director.HEIGHTS) {
             BlockPos pos = BlockPos.containing(near).above(dy);
             if (!level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()
+                    && !level.getBlockState(pos.below()).is(BlockTags.LEAVES)
                     && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                     && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty())
                 return new Vec3(near.x, pos.getY(), near.z);
@@ -123,6 +124,9 @@ class Haunts {
         Vec3 side = new Vec3(-look.z, 0, look.x).scale(p.getRandom().nextBoolean() ? 18 : -18);
         Vec3 middle = p.position().add(look.scale(32));
         Vec3 from = stand(level, middle.add(side)), to = stand(level, middle.subtract(side));
+        if (from == null) from = Director.near(level, p, 20, 32);
+        if (to == null) to = Director.near(level, p, 20, 32);
+        if (from == null) return false;
         if (to == null) return false;
         StalkerEntity e = put(level, p, from);
         if (e == null) return false;

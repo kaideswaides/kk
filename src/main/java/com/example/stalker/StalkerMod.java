@@ -73,7 +73,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel", "walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "stalk", "copy", "unlocked", "villager", "villagestare", "username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel", "walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("stage")

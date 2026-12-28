@@ -132,10 +132,12 @@ public class CorpseRenderer extends EntityRenderer<Corpse> {
             pose.popPose();
             return;
         }
+        if (kind == Corpse.Kind.LAID_TOP || kind == Corpse.Kind.LAID_BOTTOM) pool(pose, buffer, light, 1.2F, lift);
         if (kind == Corpse.Kind.NECK_BODY) pool(pose, buffer, light, 1.35F, lift);
         if (kind == Corpse.Kind.BODY) pool(pose, buffer, light, 1.35F, lift);
         if (kind == Corpse.Kind.PILE) pool(pose, buffer, light, 2.3F, lift);
-        boolean upper = kind != Corpse.Kind.BOTTOM, lower = kind != Corpse.Kind.TOP;
+        boolean upper = kind != Corpse.Kind.BOTTOM && kind != Corpse.Kind.LAID_BOTTOM;
+        boolean lower = kind != Corpse.Kind.TOP && kind != Corpse.Kind.LAID_TOP;
         model.head.visible = model.hat.visible = model.body.visible = model.jacket.visible = upper;
         model.leftArm.visible = model.rightArm.visible = model.leftSleeve.visible = model.rightSleeve.visible = upper;
         model.leftLeg.visible = model.rightLeg.visible = model.leftPants.visible = model.rightPants.visible = lower;
