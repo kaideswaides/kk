@@ -1,0 +1,1 @@
+{"parent": "stalker:seen", "display": {"icon": {"item": "minecraft:compass"}, "title": "Located", "description": "It knows exactly where you are.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}}

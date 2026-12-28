@@ -39,6 +39,8 @@ public class StalkerMod {
     static final RegistryObject<Item> EGG = ITEMS.register("stalker_spawn_egg",
             () -> new ForgeSpawnEggItem(STALKER, 0x111111, 0x8B0000, new Item.Properties()));
 
+    public static final RegistryObject<Item> PHOTO = ITEMS.register("photograph", PhotoItem::new);
+
     public static final RegistryObject<SoundEvent> WHISPER = sound("whisper");
     public static final RegistryObject<SoundEvent> BREATH = sound("breath");
     public static final RegistryObject<SoundEvent> GIGGLE = sound("giggle");
@@ -55,6 +57,7 @@ public class StalkerMod {
         IEventBus bus = FMLJavaModLoadingContext.get().getModEventBus();
         net.minecraftforge.fml.ModLoadingContext.get().registerConfig(
                 net.minecraftforge.fml.config.ModConfig.Type.COMMON, Config.SPEC);
+        Net.register();
         ENTITIES.register(bus);
         ITEMS.register(bus);
         SOUNDS.register(bus);
@@ -70,7 +73,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel", "walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("stage")

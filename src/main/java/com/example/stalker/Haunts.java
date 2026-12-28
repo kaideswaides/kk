@@ -10,6 +10,9 @@ import net.minecraft.tags.BlockTags;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.phys.Vec3;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 /** The newer sightings, and its memory of where you saw it. */
 class Haunts {
@@ -44,9 +47,9 @@ class Haunts {
     }
 
     private static Vec3 stand(ServerLevel level, Vec3 near) {
-        for (int dy = 2; dy >= -4; dy--) {
+        for (int dy = 4; dy >= -8; dy--) {
             BlockPos pos = BlockPos.containing(near).above(dy);
-            if (level.getBlockState(pos.below()).isSolidRender(level, pos.below())
+            if (!level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()
                     && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                     && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty())
                 return new Vec3(near.x, pos.getY(), near.z);
@@ -54,18 +57,49 @@ class Haunts {
         return null;
     }
 
-    /** A place just peeking out from behind a tree, within the given distances. */
-    static Vec3 treeSpot(ServerLevel level, ServerPlayer p, double min, double max) {
-        return cover(level, p, min, max, true);
+    /** The base of every trunk nearby, on any slope. */
+    private static List<BlockPos> trunks(ServerLevel level, ServerPlayer p) {
+        List<BlockPos> found = new ArrayList<>();
+        BlockPos me = p.blockPosition();
+        BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
+        for (int x = -32; x <= 32; x++) {
+            for (int z = -32; z <= 32; z++) {
+                for (int y = -8; y <= 12; y++) {
+                    at.set(me.getX() + x, me.getY() + y, me.getZ() + z);
+                    if (level.getBlockState(at).is(BlockTags.LOGS) && level.getBlockState(at.above()).is(BlockTags.LOGS)) {
+                        found.add(at.immutable());
+                        break;
+                    }
+                }
+            }
+        }
+        return found;
     }
 
-    private static Vec3 cover(ServerLevel level, ServerPlayer p, double min, double max, boolean tree) {
+    /** A place just peeking out from behind a tree, preferably one in front of the player. */
+    static Vec3 treeSpot(ServerLevel level, ServerPlayer p, double min, double max) {
+        List<BlockPos> trees = trunks(level, p);
+        Collections.shuffle(trees);
+        Vec3 behind = null;
+        for (BlockPos log : trees) {
+            Vec3 center = Vec3.atBottomCenterOf(log);
+            Vec3 away = center.subtract(p.position()).multiply(1, 0, 1);
+            if (away.length() < min || away.length() > max) continue;
+            away = away.normalize();
+            Vec3 side = new Vec3(-away.z, 0, away.x).scale(p.getRandom().nextBoolean() ? 0.65 : -0.65);
+            Vec3 at = stand(level, center.add(away.scale(0.9)).add(side));
+            if (at == null) continue;
+            if (away.dot(p.getLookAngle()) > 0.3) return at;
+            behind = at;
+        }
+        return behind;
+    }
+
+    private static Vec3 cover(ServerLevel level, ServerPlayer p, double min, double max) {
         var random = p.getRandom();
-        for (int i = 0; i < 500; i++) {
-            BlockPos block = p.blockPosition().offset(random.nextInt(49) - 24, random.nextInt(5) - 1, random.nextInt(49) - 24);
-            if (tree ? !level.getBlockState(block).is(BlockTags.LOGS) || !level.getBlockState(block.above()).is(BlockTags.LOGS)
-                    : !solid(level, block) || !solid(level, block.above()) || level.getBlockState(block).is(BlockTags.LOGS))
-                continue;
+        for (int i = 0; i < 1500; i++) {
+            BlockPos block = p.blockPosition().offset(random.nextInt(49) - 24, random.nextInt(9) - 3, random.nextInt(49) - 24);
+            if (!solid(level, block) || !solid(level, block.above())) continue;
             Vec3 center = Vec3.atBottomCenterOf(block);
             Vec3 away = center.subtract(p.position()).multiply(1, 0, 1);
             if (away.length() < min || away.length() > max) continue;
@@ -73,7 +107,7 @@ class Haunts {
             if (away.dot(p.getLookAngle()) < 0.3) continue;
             Vec3 side = new Vec3(-away.z, 0, away.x).scale(random.nextBoolean() ? 0.7 : -0.7);
             // a corner needs open air beside it
-            if (!tree && solid(level, BlockPos.containing(center.add(side.scale(1.5)).add(0, 1, 0)))) continue;
+            if (solid(level, BlockPos.containing(center.add(side.scale(1.5)).add(0, 1, 0)))) continue;
             Vec3 at = stand(level, center.add(away.scale(0.9)).add(side));
             if (at != null) return at;
         }
@@ -109,7 +143,7 @@ class Haunts {
     }
 
     static boolean peek(ServerLevel level, ServerPlayer p) {
-        StalkerEntity e = put(level, p, cover(level, p, 7, 22, false));
+        StalkerEntity e = put(level, p, cover(level, p, 7, 22));
         if (e == null) return false;
         e.apparition(StalkerEntity.Mode.PEEK, p);
         return true;
@@ -123,7 +157,8 @@ class Haunts {
     }
 
     static boolean treeSwitch(ServerLevel level, ServerPlayer p) {
-        StalkerEntity e = put(level, p, treeSpot(level, p, 18, 34));
+        if (trunks(level, p).size() < 5) return false; // needs a forest
+        StalkerEntity e = put(level, p, treeSpot(level, p, 14, 34));
         if (e == null) return false;
         e.apparition(StalkerEntity.Mode.SWITCH, p);
         return true;
@@ -132,7 +167,22 @@ class Haunts {
     static boolean stranger(ServerLevel level, ServerPlayer p) {
         StalkerEntity e = put(level, p, Director.near(level, p, 30, 40));
         if (e == null) return false;
-        e.stranger(p);
+        e.stranger(p, java.util.UUID.randomUUID());
+        return true;
+    }
+
+    /** You, standing quite still, far away. */
+    static boolean doppelganger(ServerLevel level, ServerPlayer p) {
+        Vec3 at = null;
+        for (int i = 0; i < 12; i++) {
+            Vec3 next = Director.near(level, p, 18, 30);
+            if (next == null) continue;
+            at = next;
+            if (next.subtract(p.position()).normalize().dot(p.getLookAngle()) > 0.5) break;
+        }
+        StalkerEntity e = put(level, p, at);
+        if (e == null) return false;
+        e.stranger(p, p.getUUID());
         return true;
     }
 

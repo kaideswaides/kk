@@ -61,6 +61,7 @@ public class Paranoia {
         int stage = Stage.of(p);
         double chance = BASE[stage - 1] * (0.5 + 1.5 * dread) * Stage.survival(p) * Config.PARANOIA.get();
         if (p.getRandom().nextDouble() < chance) fire(p, stage);
+        else if (p.getRandom().nextDouble() < chance * 0.4) Screens.random(p);
     }
 
     static boolean fire(ServerPlayer p, int stage) {

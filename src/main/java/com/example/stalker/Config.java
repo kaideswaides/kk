@@ -10,7 +10,7 @@ public class Config {
     private static final ForgeConfigSpec.Builder B = new ForgeConfigSpec.Builder();
     public static final ForgeConfigSpec.IntValue NIGHT_EVENTS, FIRST_DELAY, COOLDOWN, DAY_EVENTS, MAX_HOUSES, SIGN_COOLDOWN, DAY_MIMICS, CONTACT_DAYS, DAYS_PER_STAGE;
     public static final ForgeConfigSpec.DoubleValue DAY_CHANCE, PILE_CHANCE, HOUSE_CHANCE, SIGN_CHANCE, HALL_CHANCE, HOME_CHANCE, VISIT_CHANCE, RARE_CHANCE, PARANOIA;
-    public static final ForgeConfigSpec.BooleanValue ROUNDED, STAGES;
+    public static final ForgeConfigSpec.BooleanValue ROUNDED, STAGES, UI_EVENTS;
     private static final Map<String, ForgeConfigSpec.IntValue> WEIGHTS = new HashMap<>();
     public static final ForgeConfigSpec SPEC;
 
@@ -35,6 +35,7 @@ public class Config {
         STAGES = B.comment("Grow more aggressive as the world ages; false = everything from day one").define("stages", true);
         DAYS_PER_STAGE = B.comment("In-game days before the next stage").defineInRange("daysPerStage", 3, 1, 100);
         PARANOIA = B.comment("How often fake sounds and sights happen; 0 = never").defineInRange("paranoia", 1.0, 0.0, 10.0);
+        UI_EVENTS = B.comment("Screen and chat scares: fake messages, glitches, hidden hotbar").define("screenEvents", true);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
         for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "observer", "window", "door", "mine",
                 "walk", "dead", "peek", "wrong", "switch", "stranger"}) {

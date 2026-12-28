@@ -1,0 +1,1 @@
+{"parent": "stalker:seen", "display": {"icon": {"item": "minecraft:skeleton_skull"}, "title": "Premature", "description": "Nobody died.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}}

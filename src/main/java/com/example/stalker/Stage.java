@@ -26,6 +26,10 @@ public class Stage {
             case "eat", "praise", "drag", "home", "animal", "wrong" -> 3;
             case "mimic", "mine", "door", "hallway", "tunnel" -> 4;
             case "hunt", "dead" -> 5;
+            case "username", "reply" -> 2;
+            case "glitch", "hotbar", "replacement" -> 3;
+            case "warning", "achievement", "deathmsg", "screenshot", "doppel" -> 4;
+            case "coords" -> 5;
             default -> 6;
         };
         return of(p) >= first;

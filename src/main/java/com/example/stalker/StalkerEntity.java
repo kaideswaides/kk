@@ -31,7 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class StalkerEntity extends Monster {
-    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT, OBSERVE, WATCH, HUNT, CONTACT, WALK, DEAD, RISE, PEEK, WRONG, SWITCH, STRANGER }
+    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT, OBSERVE, WATCH, HUNT, CONTACT, WALK, DEAD, RISE, PEEK, WRONG, SWITCH, STRANGER, PHOTO }
 
     private static final EntityDataAccessor<Boolean> GRABBING =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
@@ -53,6 +53,7 @@ public class StalkerEntity extends Monster {
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
     private int snapTicks, stunTicks, moves, unseenTicks;
     private float hurtBank;
+    private int gaze;
     private boolean sighted, wasSeen;
     private Vec3 crossTo;
     private static final EntityDataAccessor<Integer> MODE =
@@ -152,11 +153,11 @@ public class StalkerEntity extends Monster {
             p.addEffect(new MobEffectInstance(MobEffects.BLINDNESS, 8, 0, false, false));
             play(SoundEvents.LEVER_CLICK, 2F);
         }
-        if (mode == Mode.OBSERVE && looking(p, 0.95)) stared++;
         boolean done = switch (mode) {
             case HALL -> modeTime >= 45 || dist < 4;
             case POINT -> modeTime >= 25 || dist < 4;
-            case OBSERVE -> dist < fleeAt || stared > 120 || modeTime > lifetime;
+            case OBSERVE -> dist < fleeAt || modeTime > lifetime;
+            case PHOTO -> modeTime >= 60;
             case WATCH -> modeTime >= 100; // five seconds, never attacks
             default -> modeTime >= 10;
         };
@@ -290,6 +291,7 @@ public class StalkerEntity extends Monster {
         entityData.set(CLIMBING, !isGrabbing() && horizontalCollision && tallWall()
                 && (mode() == Mode.CHASE || mode() == Mode.STALK || mode() == Mode.HUNT));
         if (tickCount % 5 == 0) watchForSighting();
+        if (vanishesWhenStared() && staredDown()) return;
         if (isGrabbing()) { grabTick(); return; }
 
         Mode mode = mode();
@@ -305,7 +307,7 @@ public class StalkerEntity extends Monster {
             case PRAISE, EAT, DRAG -> ritualTick(mode, p, dist);
             case DOOR, REACH -> doorTick(p);
             case MINE -> mineTick(p, dist);
-            case HALL, POINT, OBSERVE, WATCH, CONTACT -> apparitionTick(mode, p, dist);
+            case HALL, POINT, OBSERVE, WATCH, CONTACT, PHOTO -> apparitionTick(mode, p, dist);
             case HUNT -> huntTick(p, dist);
             case WALK -> walkTick(p, dist);
             case DEAD, RISE -> deadTick(p, dist);
@@ -580,14 +582,11 @@ public class StalkerEntity extends Monster {
                 swing(InteractionHand.MAIN_HAND);
                 play(SoundEvents.GLASS_HIT, 1.6F);
             }
-            if (looking(p, 0.9)) stared++;
-            if (stared > 40 || modeTime > 400) vanish();
+            if (modeTime > 400) vanish();
         } else if (mode == Mode.TREE) {
             getNavigation().stop();
             faceAt(p.getX(), p.getZ());
-            if (looking(p, 0.9) && p.hasLineOfSight(this)) stared++;
-            if (stared > 30) vanish();
-            else if (dist < 8 || modeTime > 400) {
+            if (dist < 8 || modeTime > 400) {
                 if (Stage.of(p) >= 5) setMode(Mode.STALK);
                 else vanish();
             }
@@ -855,6 +854,7 @@ public class StalkerEntity extends Monster {
                 default -> m.name().toLowerCase(java.util.Locale.ROOT);
             };
             if (id != null) Advance.give(p, id);
+            if (p.getRandom().nextInt(60) == 0 && Stage.allows(p, "glitch")) Screens.run(p, "glitch");
             if (!sighted) {
                 sighted = true;
                 Haunts.remember(p, blockPosition());
@@ -892,8 +892,7 @@ public class StalkerEntity extends Monster {
         getNavigation().stop();
         faceAt(p.getX(), p.getZ());
         if (mode == Mode.PEEK) {
-            if (looking(p, 0.95)) stared++;
-            if (stared > 12 || modeTime > 80 || dist < 6) discard();
+            if (modeTime > 80 || dist < 6) discard();
         } else if (mode == Mode.WRONG) {
             if (dist < 8 || modeTime > 200) discard();
         } else if (dist < 16 || modeTime > 400) {
@@ -921,8 +920,44 @@ public class StalkerEntity extends Monster {
     }
 
     /** A player-shaped figure with no name. */
-    void stranger(ServerPlayer p) {
-        entityData.set(DISGUISE, Optional.of(UUID.randomUUID()));
+    void stranger(ServerPlayer p, UUID looksLike) {
+        entityData.set(DISGUISE, Optional.of(looksLike));
         apparition(Mode.STRANGER, p);
+    }
+
+    /** Sightings that never attack. */
+    private boolean vanishesWhenStared() {
+        return switch (mode()) {
+            case TREE, WINDOW, OBSERVE, HALL, POINT, WATCH, WALK, PEEK, WRONG, SWITCH, STRANGER, PHOTO -> true;
+            default -> false;
+        };
+    }
+
+    /** True once a player has held their crosshair on it for a full second. */
+    private boolean staredDown() {
+        Mode m = mode();
+        ServerPlayer watcher = null;
+        for (ServerPlayer p : ((ServerLevel) level()).players()) {
+            if (!valid(p) || distanceToSqr(p) > 72 * 72) continue;
+            Vec3 eye = p.getEyePosition();
+            if (getBoundingBox().inflate(0.35).clip(eye, eye.add(p.getLookAngle().scale(72))).isPresent()
+                    && (m == Mode.WINDOW || m == Mode.PEEK || p.hasLineOfSight(this))) watcher = p;
+        }
+        gaze = watcher == null ? 0 : gaze + 1;
+        if (gaze < 20) return false;
+        gaze = 0;
+        if (m == Mode.STRANGER) Advance.give(watcher, watcher.getUUID().equals(disguise()) ? "doppel" : "stranger");
+        if (m == Mode.SWITCH && ++moves <= 3) { // gone, and behind a nearer tree
+            Vec3 next = Haunts.treeSpot((ServerLevel) level(), watcher, 7, distanceTo(watcher) - 3);
+            if (next != null) {
+                moveTo(next.x, next.y, next.z);
+                wasSeen = false;
+                unseenTicks = 0;
+                return true;
+            }
+        }
+        if (m != Mode.STRANGER) Signs.leave(watcher, "seen", blockPosition());
+        discard();
+        return true;
     }
 }

@@ -1,0 +1,1 @@
+{"parent": "stalker:seen", "display": {"icon": {"item": "minecraft:player_head"}, "title": "The Doppelganger", "description": "You saw yourself.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}}

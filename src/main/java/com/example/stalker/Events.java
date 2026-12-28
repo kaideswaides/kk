@@ -115,7 +115,7 @@ public class Events {
         for (int i = 0; i < 200; i++) {
             BlockPos at = p.blockPosition().offset(level.random.nextInt(11) - 5, level.random.nextInt(3) - 1,
                     level.random.nextInt(11) - 5);
-            if (at.distSqr(p.blockPosition()) < 5 || level.canSeeSky(at)
+            if (at.distSqr(p.blockPosition()) < 5 || Director.sky(level, at)
                     || !level.getBlockState(at.below()).isFaceSturdy(level, at.below(), Direction.UP)
                     || !level.getBlockState(at).getCollisionShape(level, at).isEmpty()
                     || !level.getBlockState(at.above()).getCollisionShape(level, at.above()).isEmpty()) continue;
@@ -154,17 +154,80 @@ public class Events {
         long until = p.getPersistentData().getLong("stalkerSilence");
         for (Mob m : level.getEntitiesOfClass(Mob.class, p.getBoundingBox().inflate(64),
                 m -> !(m instanceof StalkerEntity) && !m.getPersistentData().contains(GONE))) {
-            CompoundTag old = new CompoundTag();
-            old.putLong("until", until);
-            old.putBoolean("ai", m.isNoAi());
-            old.putBoolean("silent", m.isSilent());
-            old.putBoolean("safe", m.isInvulnerable());
-            old.putBoolean("seen", m.isInvisible());
-            m.getPersistentData().put(GONE, old);
-            m.setNoAi(true);
-            m.setSilent(true);
-            m.setInvulnerable(true);
-            m.setInvisible(true);
+            hideOne(m, until);
+        }
+    }
+
+    private static void hideOne(Mob m, long until) {
+        CompoundTag old = new CompoundTag();
+        old.putLong("until", until);
+        old.putBoolean("ai", m.isNoAi());
+        old.putBoolean("silent", m.isSilent());
+        old.putBoolean("safe", m.isInvulnerable());
+        old.putBoolean("seen", m.isInvisible());
+        m.getPersistentData().put(GONE, old);
+        m.setNoAi(true);
+        m.setSilent(true);
+        m.setInvulnerable(true);
+        m.setInvisible(true);
+    }
+
+    private static final String SWAP = "stalkerSwap";
+
+    /** A nearby animal is swapped for something that only watches. The real one comes back. */
+    static boolean replacement(ServerLevel level, ServerPlayer p) {
+        var animals = level.getEntitiesOfClass(net.minecraft.world.entity.animal.Animal.class,
+                p.getBoundingBox().inflate(24), a -> !a.getPersistentData().contains(GONE)
+                        && !a.getPersistentData().contains(SWAP) && !Animals.isDisguise(a));
+        if (animals.isEmpty()) return false;
+        Mob real = animals.get(p.getRandom().nextInt(animals.size()));
+        if (!(real.getType().create(level) instanceof Mob copy)) return false;
+        copy.moveTo(real.getX(), real.getY(), real.getZ(), real.getYRot(), 0);
+        copy.setNoAi(true);
+        copy.setSilent(true);
+        CompoundTag swap = new CompoundTag();
+        swap.putUUID("real", real.getUUID());
+        swap.putLong("until", level.getGameTime() + 600);
+        copy.getPersistentData().put(SWAP, swap);
+        hideOne(real, level.getGameTime() + 600);
+        level.addFreshEntity(copy);
+        return true;
+    }
+
+    @SubscribeEvent
+    public static void watching(LivingEvent.LivingTickEvent e) {
+        if (!(e.getEntity() instanceof Mob m) || !(m.level() instanceof ServerLevel level)
+                || !m.getPersistentData().contains(SWAP)) return;
+        CompoundTag swap = m.getPersistentData().getCompound(SWAP);
+        boolean done = level.getGameTime() > swap.getLong("until");
+        if (level.getNearestPlayer(m, 48) instanceof ServerPlayer p) {
+            float yaw = (float) Math.toDegrees(Math.atan2(p.getZ() - m.getZ(), p.getX() - m.getX())) - 90;
+            m.setYRot(yaw);
+            m.setYBodyRot(yaw);
+            m.setYHeadRot(yaw);
+            Vec3 eye = p.getEyePosition();
+            boolean on = m.getBoundingBox().inflate(0.3).clip(eye, eye.add(p.getLookAngle().scale(48))).isPresent()
+                    && p.hasLineOfSight(m);
+            swap.putInt("gaze", on ? swap.getInt("gaze") + 1 : 0);
+            if (swap.getInt("gaze") >= 20) {
+                done = true;
+                Advance.give(p, "replacement");
+            }
+        }
+        if (done) vanishCopy(level, m);
+    }
+
+    private static void vanishCopy(ServerLevel level, Mob copy) {
+        var real = level.getEntity(copy.getPersistentData().getCompound(SWAP).getUUID("real"));
+        if (real != null) real.getPersistentData().getCompound(GONE).putLong("until", 0);
+        copy.discard();
+    }
+
+    @SubscribeEvent
+    public static void struck(net.minecraftforge.event.entity.living.LivingAttackEvent e) {
+        if (e.getEntity() instanceof Mob m && m.level() instanceof ServerLevel level && m.getPersistentData().contains(SWAP)) {
+            e.setCanceled(true);
+            vanishCopy(level, m);
         }
     }
 

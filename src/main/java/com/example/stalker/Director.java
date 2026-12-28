@@ -33,7 +33,7 @@ public class Director {
         if (p.isCreative() || p.isSpectator() || p.isSleeping() || level.getDifficulty() == Difficulty.PEACEFUL
                 || !level.dimensionType().hasSkyLight()) return;
         if (p.getRandom().nextDouble() < Config.HOUSE_CHANCE.get() && level.dimension() == Level.OVERWORLD
-                && level.canSeeSky(BlockPos.containing(p.getEyePosition())) && House.allowed(level)) House.tryBuild(level, p);
+                && sky(level, BlockPos.containing(p.getEyePosition())) && House.allowed(level)) House.tryBuild(level, p);
         long time = level.getDayTime() % 24000, day = level.getDayTime() / 24000 + 1;
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
 
@@ -49,7 +49,7 @@ public class Director {
                 return;
             }
             int done = tag.getLong("stalkerDay") == day ? tag.getInt("stalkerDayCount") : 0;
-            if (done >= Config.DAY_EVENTS.get() || !Stage.allows(p, "animal") || !level.canSeeSky(BlockPos.containing(p.getEyePosition()))) return;
+            if (done >= Config.DAY_EVENTS.get() || !Stage.allows(p, "animal") || !sky(level, BlockPos.containing(p.getEyePosition()))) return;
             if (done > 0 && level.getDayTime() - tag.getLong("stalkerDayLast") < 2400) return;
             // random moment, but forced late in the day so it is not skipped
             if (time < 8000 && p.getRandom().nextDouble() >= Config.DAY_CHANCE.get()) return;
@@ -80,7 +80,7 @@ public class Director {
         if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20 / Stage.survival(p)) return;
         if (!level.getEntitiesOfClass(StalkerEntity.class, p.getBoundingBox().inflate(64)).isEmpty()) return;
 
-        boolean outside = level.canSeeSky(BlockPos.containing(p.getEyePosition()));
+        boolean outside = sky(level, BlockPos.containing(p.getEyePosition()));
         List<String> events = new ArrayList<>(outside
                 ? List.of("mimic", "eat", "praise", "drag", "tree", "observer", "walk", "dead", "peek", "wrong", "switch", "stranger")
                 : List.of("window", "door", "mine"));
@@ -125,7 +125,7 @@ public class Director {
                 if (!open(level, next)) next = open(level, next.below()) ? next.below() : next.above();
                 if (!open(level, next)) break;
                 at = next;
-                if (i >= 7 && !level.canSeeSky(at)) { far = at; length = i; }
+                if (i >= 7 && !sky(level, at)) { far = at; length = i; }
             }
             double s = far == null ? 0 : length + 20 * (1 + p.getLookAngle().dot(Vec3.atLowerCornerOf(d.getNormal())));
             if (s > score) { score = s; best = far; }
@@ -179,10 +179,12 @@ public class Director {
             case "switch" -> Haunts.treeSwitch(level, p);
             case "stranger" -> Haunts.stranger(level, p);
             case "tunnel" -> Haunts.tunnel(level, p);
+            case "username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel" -> Screens.run(p, name);
             default -> false;
         };
         if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")
                 && !java.util.Set.of("observer", "home", "visit", "hunt", "empty", "contact").contains(name)
+                && !java.util.Set.of("username", "warning", "achievement", "glitch", "deathmsg", "coords", "reply", "hotbar", "screenshot", "replacement", "doppel").contains(name)
                 && !java.util.Set.of("walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel").contains(name)
                 && !name.equals("paranoia")) {
             if (name.equals("mine")) level.playSound(null, p.getX(), p.getY(), p.getZ(), StalkerMod.CAVE.get(),
@@ -226,7 +228,7 @@ public class Director {
     }
 
     private static boolean mine(ServerLevel level, ServerPlayer p) {
-        if (level.canSeeSky(BlockPos.containing(p.getEyePosition()))
+        if (sky(level, BlockPos.containing(p.getEyePosition()))
                 || !level.getGameRules().getBoolean(GameRules.RULE_MOBGRIEFING)) return false;
         List<Direction> dirs = new ArrayList<>(List.of(Direction.NORTH, Direction.SOUTH, Direction.EAST, Direction.WEST));
         Collections.shuffle(dirs);
@@ -257,7 +259,7 @@ public class Director {
             if (at.subtract(p.position()).normalize().dot(p.getLookAngle()) > 0.3) continue;
             for (int dy = 6; dy >= -6; dy--) {
                 BlockPos pos = BlockPos.containing(at).above(dy);
-                if (canStand(level, pos) && level.canSeeSky(pos)) return Vec3.atBottomCenterOf(pos);
+                if (canStand(level, pos) && sky(level, pos)) return Vec3.atBottomCenterOf(pos);
             }
         }
         return null;
@@ -328,7 +330,7 @@ public class Director {
             for (Direction d : Direction.Plane.HORIZONTAL) {
                 BlockPos out = pane.relative(d);
                 // the outside is farther from the player than the glass and open to the sky
-                if (out.distSqr(eye) <= pane.distSqr(eye) || !level.canSeeSky(out)) continue;
+                if (out.distSqr(eye) <= pane.distSqr(eye) || !sky(level, out)) continue;
                 for (int down = 1; down <= 2; down++) {
                     BlockPos stand = out.below(down);
                     if (canStand(level, stand)) return spawn(level, p, Vec3.atBottomCenterOf(stand), StalkerEntity.Mode.WINDOW);
@@ -338,24 +340,9 @@ public class Director {
         return false;
     }
 
-    static boolean tree(ServerLevel level, ServerPlayer p) {
-        for (int i = 0; i < 300; i++) {
-            BlockPos log = p.blockPosition().offset(p.getRandom().nextInt(49) - 24,
-                    p.getRandom().nextInt(7) - 2, p.getRandom().nextInt(49) - 24);
-            if (!level.getBlockState(log).is(BlockTags.LOGS) || !level.getBlockState(log.above()).is(BlockTags.LOGS)) continue;
-            Vec3 center = Vec3.atBottomCenterOf(log);
-            Vec3 away = center.subtract(p.position()).multiply(1, 0, 1);
-            if (away.length() < 10) continue;
-            away = away.normalize();
-            Vec3 side = new Vec3(-away.z, 0, away.x).scale(p.getRandom().nextBoolean() ? 0.65 : -0.65);
-            Vec3 spot = center.add(away.scale(0.9)).add(side);
-            for (int dy = 1; dy >= -4; dy--) {
-                BlockPos stand = BlockPos.containing(spot).above(dy);
-                if (canStand(level, stand))
-                    return spawn(level, p, new Vec3(spot.x, stand.getY(), spot.z), StalkerEntity.Mode.TREE);
-            }
-        }
-        return false;
+    static boolean tree(ServerLevel level, ServerPlayer p) { // one tree is enough
+        Vec3 at = Haunts.treeSpot(level, p, 6, 32);
+        return at != null && spawn(level, p, at, StalkerEntity.Mode.TREE);
     }
 
     /** The Distant Observer: watches from the trees, and each time it is a little closer. */
@@ -389,11 +376,11 @@ public class Director {
 
     /** A standable spot between min and max blocks away, at whatever height the ground is. */
     static Vec3 near(ServerLevel level, ServerPlayer p, int min, int max) {
-        for (int i = 0; i < 20; i++) {
+        for (int i = 0; i < 48; i++) {
             double angle = p.getRandom().nextDouble() * Math.PI * 2;
             double range = min + p.getRandom().nextInt(max - min + 1);
             Vec3 at = p.position().add(Math.cos(angle) * range, 0, Math.sin(angle) * range);
-            for (int dy = 8; dy >= -8; dy--) {
+            for (int dy = 16; dy >= -16; dy--) {
                 BlockPos pos = BlockPos.containing(at).above(dy);
                 if (canStand(level, pos)) return Vec3.atBottomCenterOf(pos);
             }
@@ -408,11 +395,17 @@ public class Director {
                 && (s.is(BlockTags.SAND) || s.is(BlockTags.LEAVES) || s.is(Blocks.GRAVEL)));
     }
 
+    /** Outdoors, counting a spot under trees as outdoors. */
+    static boolean sky(ServerLevel level, BlockPos pos) {
+        return pos.getY() >= level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES,
+                pos.getX(), pos.getZ());
+    }
+
+    // any footing and room for a body will do: slopes, roots, slabs, paths
     private static boolean canStand(ServerLevel level, BlockPos pos) {
-        return level.getBlockState(pos.below()).isSolidRender(level, pos.below())
+        return !level.getBlockState(pos.below()).getCollisionShape(level, pos.below()).isEmpty()
                 && level.getBlockState(pos).getCollisionShape(level, pos).isEmpty()
                 && level.getBlockState(pos.above()).getCollisionShape(level, pos.above()).isEmpty()
-                && level.getBlockState(pos.above(2)).getCollisionShape(level, pos.above(2)).isEmpty()
                 && level.getFluidState(pos).isEmpty();
     }
 
