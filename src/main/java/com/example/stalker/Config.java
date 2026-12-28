@@ -36,7 +36,8 @@ public class Config {
         DAYS_PER_STAGE = B.comment("In-game days before the next stage").defineInRange("daysPerStage", 3, 1, 100);
         PARANOIA = B.comment("How often fake sounds and sights happen; 0 = never").defineInRange("paranoia", 1.0, 0.0, 10.0);
         B.pop().comment("Higher = picked more often, 0 = off").push("eventWeights");
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "observer", "window", "door", "mine"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "tree", "observer", "window", "door", "mine",
+                "walk", "dead", "peek", "wrong", "switch", "stranger"}) {
             WEIGHTS.put(name, B.defineInRange(name, 10, 0, 100));
         }
         B.pop().push("visuals");

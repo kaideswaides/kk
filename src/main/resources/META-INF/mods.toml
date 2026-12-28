@@ -3,8 +3,8 @@ loaderVersion="[47,)"
 license="All Rights Reserved"
 [[mods]]
 modId="stalker"
-version="1.9.0"
-displayName="The Stalker"
+version="1.10.0"
+displayName="HUSHWRAITH"
 [[dependencies.stalker]]
 modId="voicechat"
 mandatory=true

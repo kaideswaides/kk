@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:spyglass"}, "title": "The Distant Observer", "description": "Something far off is looking back.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}, "parent": "stalker:seen"}

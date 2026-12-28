@@ -144,6 +144,7 @@ public class Events {
         StalkerEntity e = Director.summonAt(level, p, at);
         if (e == null) return false;
         e.observe(p, 14, 1200);
+        Advance.give(p, "empty");
         p.getPersistentData().putLong("stalkerSilence", level.getGameTime() + 1200);
         hide(level, p);
         return true;

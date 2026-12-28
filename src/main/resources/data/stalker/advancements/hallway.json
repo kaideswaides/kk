@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:soul_lantern"}, "title": "The Hallway Incident", "description": "It was at the end of the tunnel.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}, "parent": "stalker:seen"}

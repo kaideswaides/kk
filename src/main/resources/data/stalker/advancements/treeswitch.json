@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:spruce_sapling"}, "title": "It Moved", "description": "A different tree. Closer.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}, "parent": "stalker:seen"}

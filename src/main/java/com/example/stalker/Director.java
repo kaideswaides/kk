@@ -63,11 +63,18 @@ public class Director {
             return;
         }
         if (!StalkerEntity.isNight(level)) return;
+        // once per home, rarely, something digs underneath it
+        BlockPos home = p.getRespawnPosition();
+        if (home != null && Stage.allows(p, "tunnel") && home.closerThan(p.blockPosition(), 24)
+                && Haunts.saved(p).getLong("stalkerTunnel") != home.asLong() && p.getRandom().nextFloat() < 0.003F
+                && Haunts.tunnel(level, p)) Haunts.saved(p).putLong("stalkerTunnel", home.asLong());
         if (Stage.of(p) >= 3 && p.getRandom().nextDouble() < Config.PILE_CHANCE.get() && piles(level, p, 96).isEmpty()) pile(level, p);
 
         int done = tag.getLong("stalkerNight") == day ? tag.getInt("stalkerCount") : 0;
         int stage = Stage.of(p), base = Config.NIGHT_EVENTS.get();
         int most = base == 0 ? 0 : stage <= 2 ? Math.max(1, base - 1) : stage == 6 ? base + 1 : base;
+        int haunt = Haunts.haunting(p);
+        if (haunt > 0 && most > 0) most++;
         if (done >= most) return;
         if (done == 0 && time < 13000 + Config.FIRST_DELAY.get() * 20) return;
         if (done > 0 && level.getDayTime() - tag.getLong("stalkerLast") < Config.COOLDOWN.get() * 20 / Stage.survival(p)) return;
@@ -75,14 +82,16 @@ public class Director {
 
         boolean outside = level.canSeeSky(BlockPos.containing(p.getEyePosition()));
         List<String> events = new ArrayList<>(outside
-                ? List.of("mimic", "eat", "praise", "drag", "tree", "observer")
+                ? List.of("mimic", "eat", "praise", "drag", "tree", "observer", "walk", "dead", "peek", "wrong", "switch", "stranger")
                 : List.of("window", "door", "mine"));
         events.removeIf(n -> Config.weight(n) <= 0 || !Stage.allows(p, n));
         while (!events.isEmpty()) {
             // weighted pick; if that event has no suitable spot, try another
-            int roll = p.getRandom().nextInt(events.stream().mapToInt(Config::weight).sum());
+            java.util.function.ToIntFunction<String> odds =
+                    n -> Config.weight(n) * (haunt > 0 && Haunts.forestEvent(n) ? haunt + 1 : 1);
+            int roll = p.getRandom().nextInt(events.stream().mapToInt(odds).sum());
             int i = 0;
-            while ((roll -= Config.weight(events.get(i))) >= 0) i++;
+            while ((roll -= odds.applyAsInt(events.get(i))) >= 0) i++;
             if (start(events.remove(i), level, p)) {
                 tag.putLong("stalkerNight", day);
                 tag.putInt("stalkerCount", done + 1);
@@ -163,10 +172,18 @@ public class Director {
             case "empty" -> Events.emptyWorld(level, p);
             case "contact" -> Events.firstContact(level, p);
             case "paranoia" -> Paranoia.fire(p, Stage.of(p));
+            case "walk" -> Haunts.longWalk(level, p);
+            case "dead" -> Haunts.fakeDeath(level, p);
+            case "peek" -> Haunts.peek(level, p);
+            case "wrong" -> Haunts.wrong(level, p);
+            case "switch" -> Haunts.treeSwitch(level, p);
+            case "stranger" -> Haunts.stranger(level, p);
+            case "tunnel" -> Haunts.tunnel(level, p);
             default -> false;
         };
         if (ok && !name.equals("pile") && !name.equals("animal") && !name.equals("house")
                 && !java.util.Set.of("observer", "home", "visit", "hunt", "empty", "contact").contains(name)
+                && !java.util.Set.of("walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel").contains(name)
                 && !name.equals("paranoia")) {
             if (name.equals("mine")) level.playSound(null, p.getX(), p.getY(), p.getZ(), StalkerMod.CAVE.get(),
                     SoundSource.HOSTILE, 1.3F, 1F);
@@ -345,7 +362,10 @@ public class Director {
     private static boolean observer(ServerLevel level, ServerPlayer p) {
         CompoundTag tag = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG);
         int stage = tag.getInt("stalkerStage") % 5;
-        int range = 40 - stage * 7;
+        int range = Math.max(12, 40 - stage * 7 - Haunts.haunting(p) * 4);
+        BlockPos bed = p.getRespawnPosition();
+        // after enough sightings it starts turning up near home
+        if (bed != null && Haunts.haunting(p) >= 4 && bed.closerThan(p.blockPosition(), 48)) range = 14;
         Vec3 best = null;
         for (int i = 0; i < 80; i++) {
             Vec3 at = near(level, p, range - 3, range + 4);

@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:ender_eye"}, "title": "HUSHWRAITH", "description": "You saw it.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": false, "background": "minecraft:textures/block/deepslate.png"}, "criteria": {"done": {"trigger": "minecraft:impossible"}}}

@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:cobblestone"}, "title": "Beneath the Floor", "description": "Something tunnelled under your home.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}, "parent": "stalker:seen"}

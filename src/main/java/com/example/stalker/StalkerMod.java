@@ -70,7 +70,7 @@ public class StalkerMod {
 
     private void commands(RegisterCommandsEvent e) {
         var events = Commands.literal("event").requires(s -> s.hasPermission(2));
-        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
+        for (String name : new String[]{"mimic", "eat", "praise", "drag", "pile", "tree", "observer", "home", "visit", "hunt", "empty", "contact", "paranoia", "walk", "dead", "peek", "wrong", "switch", "stranger", "tunnel", "window", "door", "mine", "animal", "house", "hallway", "sign"}) {
             events.then(Commands.literal(name).executes(c -> event(c, name)));
         }
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("stage")
@@ -82,7 +82,7 @@ public class StalkerMod {
                             tag.putInt("stalkerForce",
                                     com.mojang.brigadier.arguments.IntegerArgumentType.getInteger(c, "stage"));
                             p.getPersistentData().put(Player.PERSISTED_NBT_TAG, tag);
-                            p.sendSystemMessage(Component.literal("Stalker stage: " + Stage.of(p)));
+                            p.sendSystemMessage(Component.literal("HUSHWRAITH stage: " + Stage.of(p)));
                             return 1;
                         }))));
         e.getDispatcher().register(Commands.literal("stalker").then(Commands.literal("voice")
@@ -121,7 +121,7 @@ public class StalkerMod {
         Player p = e.getEntity();
         boolean on = p.getPersistentData().getCompound(Player.PERSISTED_NBT_TAG).getBoolean("stalkerVoice");
         VoicePlugin.setConsent(p.getUUID(), on);
-        p.sendSystemMessage(Component.literal("The Stalker can mimic your voice if you allow it: /stalker voice on|off (currently "
+        p.sendSystemMessage(Component.literal("HUSHWRAITH can mimic your voice if you allow it: /stalker voice on|off (currently "
                 + (on ? "ON" : "OFF") + "). Clips stay in server memory only."));
     }
 

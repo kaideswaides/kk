@@ -1,0 +1,1 @@
+{"display": {"icon": {"item": "minecraft:skeleton_skull"}, "title": "Do Not Interrupt", "description": "Find it at prayer.", "frame": "task", "show_toast": true, "announce_to_chat": false, "hidden": true}, "criteria": {"done": {"trigger": "minecraft:impossible"}}, "parent": "stalker:seen"}

@@ -31,7 +31,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 public class StalkerEntity extends Monster {
-    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT, OBSERVE, WATCH, HUNT, CONTACT }
+    public enum Mode { STALK, TREE, WINDOW, PRAISE, DRAG, EAT, MIMIC, CHASE, DOOR, REACH, MINE, HALL, POINT, OBSERVE, WATCH, HUNT, CONTACT, WALK, DEAD, RISE, PEEK, WRONG, SWITCH, STRANGER }
 
     private static final EntityDataAccessor<Boolean> GRABBING =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
@@ -45,12 +45,22 @@ public class StalkerEntity extends Monster {
     private int stuck, lifetime = 500;
     private double fleeAt = 12;
     private boolean canDig;
+    private static final EntityDataAccessor<Boolean> SNAPPED =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Boolean> STUNNED =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.BOOLEAN);
+    private static final EntityDataAccessor<Integer> CHASING =
+            SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
+    private int snapTicks, stunTicks, moves, unseenTicks;
+    private float hurtBank;
+    private boolean sighted, wasSeen;
+    private Vec3 crossTo;
     private static final EntityDataAccessor<Integer> MODE =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Optional<UUID>> DISGUISE =
             SynchedEntityData.defineId(StalkerEntity.class, EntityDataSerializers.OPTIONAL_UUID);
 
-    private ServerPlayer victim, target, musicFor;
+    private ServerPlayer victim, target;
     private Corpse body, top, bottom;
     private boolean ripper;
     private int stared, modeTime, grabTime, soundTimer = 100, mimicTimer = 100;
@@ -63,11 +73,12 @@ public class StalkerEntity extends Monster {
 
     public StalkerEntity(EntityType<? extends Monster> type, Level level) {
         super(type, level);
+        setMaxUpStep(1.1F); // strides over single blocks without slowing
     }
 
     public static AttributeSupplier.Builder attributes() {
         return Monster.createMonsterAttributes()
-                .add(Attributes.MAX_HEALTH, 60).add(Attributes.MOVEMENT_SPEED, 0.3)
+                .add(Attributes.MAX_HEALTH, 500).add(Attributes.MOVEMENT_SPEED, 0.3)
                 .add(Attributes.FOLLOW_RANGE, 64);
     }
 
@@ -81,11 +92,18 @@ public class StalkerEntity extends Monster {
         super.defineSynchedData();
         entityData.define(GRABBING, false);
         entityData.define(MODE, 0);
+        entityData.define(SNAPPED, false);
+        entityData.define(STUNNED, false);
+        entityData.define(CHASING, 0);
         entityData.define(CLIMBING, false);
         entityData.define(CARRYING, false);
         entityData.define(DISGUISE, Optional.empty());
     }
 
+    public boolean isSnapped() { return entityData.get(SNAPPED); }
+    public boolean isStunned() { return entityData.get(STUNNED); }
+    /** Entity id of the player being chased, for the client's music. */
+    public int chaseTarget() { return entityData.get(CHASING); }
     public boolean isGrabbing() { return entityData.get(GRABBING); }
     public Mode mode() { return Mode.values()[entityData.get(MODE)]; }
     public UUID disguise() { return entityData.get(DISGUISE).orElse(null); }
@@ -95,6 +113,7 @@ public class StalkerEntity extends Monster {
 
     void emerge(ServerPlayer p) {
         daylight = true;
+        Advance.give(p, "animal");
         blood(getX(), getY() + 1, getZ(), 150, 0.4);
         play(SoundEvents.SLIME_SQUISH, 2F);
         play(SoundEvents.WOOL_BREAK, 2F);
@@ -244,7 +263,7 @@ public class StalkerEntity extends Monster {
     private void dropBody() {
         Vec3 f = Vec3.directionFromRotation(0, yBodyRot);
         // same skin, and the feet stay where its hands were
-        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().subtract(f.scale(1.95)), yBodyRot + 180, null)
+        Corpse.spawn((ServerLevel) level(), Corpse.Kind.BODY, position().subtract(f.scale(1.83)), yBodyRot + 180, null)
                 .setSeed(getId());
     }
 
@@ -262,14 +281,21 @@ public class StalkerEntity extends Monster {
             discard();
             return;
         }
-        entityData.set(CLIMBING, !isGrabbing() && horizontalCollision && target != null
-                && target.getY() > getY() + 0.8 && (mode() == Mode.CHASE || mode() == Mode.STALK));
+        if (stunTicks > 0) { // on its knees
+            getNavigation().stop();
+            setDeltaMovement(0, getDeltaMovement().y, 0);
+            if (--stunTicks == 0) entityData.set(STUNNED, false);
+            return;
+        }
+        entityData.set(CLIMBING, !isGrabbing() && horizontalCollision && tallWall()
+                && (mode() == Mode.CHASE || mode() == Mode.STALK || mode() == Mode.HUNT));
+        if (tickCount % 5 == 0) watchForSighting();
         if (isGrabbing()) { grabTick(); return; }
 
         Mode mode = mode();
         ServerPlayer p = valid(target) ? target : (ServerPlayer) level().getNearestPlayer(getX(), getY(), getZ(), 64,
                 e -> e instanceof ServerPlayer s && valid(s));
-        if (p == null) { getNavigation().stop(); stopMusic(); return; }
+        if (p == null) { getNavigation().stop(); return; }
         modeTime++;
         double dist = distanceTo(p);
 
@@ -281,6 +307,10 @@ public class StalkerEntity extends Monster {
             case MINE -> mineTick(p, dist);
             case HALL, POINT, OBSERVE, WATCH, CONTACT -> apparitionTick(mode, p, dist);
             case HUNT -> huntTick(p, dist);
+            case WALK -> walkTick(p, dist);
+            case DEAD, RISE -> deadTick(p, dist);
+            case PEEK, WRONG, STRANGER -> lingerTick(mode, p, dist);
+            case SWITCH -> switchTick(p, dist);
             default -> stalkTick(mode, p, dist);
         }
     }
@@ -337,6 +367,8 @@ public class StalkerEntity extends Monster {
     private void reveal(ServerPlayer p) {
         entityData.set(DISGUISE, Optional.empty());
         setSprinting(false);
+        Advance.give(p, "mimic");
+        Advance.give(p, "seen");
         setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         setCustomName(null);
         setCustomNameVisible(false);
@@ -352,6 +384,7 @@ public class StalkerEntity extends Monster {
     private void startChase(ServerPlayer p, boolean rips) {
         target = p;
         ripper = rips;
+        Advance.give(p, "chase");
         body = null;
         getNavigation().stop();
         setMode(Mode.CHASE);
@@ -360,17 +393,30 @@ public class StalkerEntity extends Monster {
     private void chaseTick(ServerPlayer p, double dist) {
         if (canDig) unstick(p);
         getLookControl().setLookAt(p, 60, 60);
-        if (modeTime == 1 || modeTime % 160 == 0) {
-            stopMusic();
-            musicFor = p;
-            p.playNotifySound(StalkerMod.CHASE.get(), SoundSource.RECORDS, 0.55F, 1F);
-        }
+        entityData.set(CHASING, p.getId());
         if (modeTime >= 30 && modeTime % 8 == 6) getNavigation().moveTo(p, 1.48);
         if (modeTime > 30 && dist < 2.3 && hasLineOfSight(p)) startGrab(p);
         else if (modeTime > 800 || dist > 48) vanish();
     }
 
     private void ritualTick(Mode mode, ServerPlayer p, double dist) {
+        if (mode != Mode.DRAG) {
+            if (snapTicks > 0) {
+                getNavigation().stop();
+                if (--snapTicks == 0) {
+                    play(StalkerMod.GIGGLE.get(), 1.5F);
+                    discard();
+                }
+                return;
+            }
+            if (modeTime > 20 && looking(p, 0.93) && p.hasLineOfSight(this)) {
+                entityData.set(SNAPPED, true);
+                snapTicks = 30;
+                play(SoundEvents.SKELETON_HURT, 2F);
+                p.addEffect(new MobEffectInstance(MobEffects.DARKNESS, 80, 0, false, false));
+                return;
+            }
+        }
         if (dist < 9 && hasLineOfSight(p)) {
             play(StalkerMod.GIGGLE.get(), 1.5F);
             startChase(p, false);
@@ -446,6 +492,7 @@ public class StalkerEntity extends Monster {
                         doorway.x, doorway.y + 1, doorway.z, 80, 0.3, 0.7, 0.3, 0.1);
             }
             entityData.set(MODE, Mode.REACH.ordinal());
+            Advance.give(p, "door");
             play(SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, 2F);
             play(StalkerMod.GIGGLE.get(), 2F);
         }
@@ -569,7 +616,6 @@ public class StalkerEntity extends Monster {
         HELD.add(p.getUUID());
         entityData.set(GRABBING, true);
         getNavigation().stop();
-        stopMusic();
         p.stopRiding();
         play(StalkerMod.GIGGLE.get(), 2F);
     }
@@ -577,7 +623,7 @@ public class StalkerEntity extends Monster {
     /** Head bite, or (after a disguise chase) a slow pull into two halves. Deal 10 damage early to escape. */
     private void grabTick() {
         boolean split = top != null;
-        if (!valid(victim) || (!split && healthAtGrab - getHealth() >= 10)) {
+        if (!valid(victim) || (!split && isStunned())) {
             release();
             setMode(Mode.STALK);
             return;
@@ -718,20 +764,11 @@ public class StalkerEntity extends Monster {
                 x, y, z, count, spread, spread, spread, 0);
     }
 
-    private void stopMusic() {
-        if (musicFor != null && !musicFor.hasDisconnected()) {
-            musicFor.connection.send(new ClientboundStopSoundPacket(
-                    new ResourceLocation(StalkerMod.ID, "chase"), SoundSource.RECORDS));
-        }
-        musicFor = null;
-    }
-
     @Override
     public void remove(RemovalReason reason) {
         if (!level().isClientSide && headless != null) headless.discard();
         if (!level().isClientSide && victim != null) HELD.remove(victim.getUUID());
-        if (!level().isClientSide) stopMusic();
-        super.remove(reason);
+                super.remove(reason);
     }
 
     @Override
@@ -739,8 +776,27 @@ public class StalkerEntity extends Monster {
         if (source.is(net.minecraft.world.damagesource.DamageTypes.IN_WALL)) return false;
         if (!level().isClientSide && (mode() == Mode.HALL || mode() == Mode.POINT || mode() == Mode.OBSERVE
                 || mode() == Mode.WATCH || mode() == Mode.CONTACT)) { discard(); return false; }
+        float before = getHealth();
         boolean hit = super.hurt(source, amount);
-        if (hit && !level().isClientSide && isAlive() && !isGrabbing()
+        if (hit && !level().isClientSide && isAlive() && source.getEntity() instanceof ServerPlayer hero) {
+            hurtBank += before - getHealth();
+            if (hurtBank >= 20) { // ten hearts: knocked to its knees for two seconds
+                hurtBank = 0;
+                stunTicks = 40;
+                entityData.set(STUNNED, true);
+                if (isGrabbing()) {
+                    release();
+                    setMode(Mode.STALK);
+                }
+                Advance.give(hero, "stun");
+                play(SoundEvents.ZOMBIE_BREAK_WOODEN_DOOR, 1F);
+            }
+        }
+        if (hit && (mode() == Mode.WALK || mode() == Mode.PEEK || mode() == Mode.WRONG || mode() == Mode.STRANGER)) {
+            discard();
+            return hit;
+        }
+        if (hit && !level().isClientSide && isAlive() && !isGrabbing() && !isStunned()
                 && source.getEntity() instanceof ServerPlayer p && valid(p)) {
             if (mode() == Mode.MIMIC) reveal(p);
             else if (mode() != Mode.CHASE) startChase(p, false);
@@ -771,5 +827,102 @@ public class StalkerEntity extends Monster {
 
     private void play(SoundEvent s, float volume) {
         level().playSound(null, getX(), getY(), getZ(), s, SoundSource.HOSTILE, volume, 0.8F + random.nextFloat() * 0.3F);
+    }
+
+    private boolean tallWall() {
+        BlockPos ahead = blockPosition().relative(Direction.fromYRot(getYRot()));
+        return !level().getBlockState(ahead.above()).getCollisionShape(level(), ahead.above()).isEmpty();
+    }
+
+    /** Records who has laid eyes on it, for advancements and its memory of places. */
+    private void watchForSighting() {
+        Mode m = mode();
+        if (m == Mode.MIMIC || m == Mode.STRANGER) return;
+        for (ServerPlayer p : ((ServerLevel) level()).players()) {
+            if (!valid(p) || distanceToSqr(p) > 56 * 56 || !looking(p, 0.9)) continue;
+            if (m != Mode.WINDOW && !p.hasLineOfSight(this)) continue;
+            Advance.give(p, "seen");
+            String id = switch (m) {
+                case STALK -> null;
+                case HALL -> "hallway";
+                case REACH -> "door";
+                case POINT -> "house";
+                case WATCH -> "visit";
+                case RISE, DEAD -> "fakedeath";
+                case PEEK -> "corner";
+                case WALK -> "longwalk";
+                case SWITCH -> "treeswitch";
+                default -> m.name().toLowerCase(java.util.Locale.ROOT);
+            };
+            if (id != null) Advance.give(p, id);
+            if (!sighted) {
+                sighted = true;
+                Haunts.remember(p, blockPosition());
+            }
+        }
+    }
+
+    void walkAcross(ServerPlayer p, Vec3 to) {
+        crossTo = to;
+        apparition(Mode.WALK, p);
+    }
+
+    /** The Long Walk: a silhouette crosses the view and never looks over. */
+    private void walkTick(ServerPlayer p, double dist) {
+        if (modeTime % 10 == 1) getNavigation().moveTo(crossTo.x, crossTo.y, crossTo.z, 0.55);
+        if (dist < 16 || modeTime > 300 || position().distanceTo(crossTo) < 2) discard();
+    }
+
+    /** The Fake Death: lies still until approached, then gets up. */
+    private void deadTick(ServerPlayer p, double dist) {
+        getNavigation().stop();
+        if (mode() == Mode.DEAD) {
+            if (dist < 6) {
+                setMode(Mode.RISE);
+                play(SoundEvents.SKELETON_HURT, 2F);
+                play(StalkerMod.GIGGLE.get(), 2F);
+                Advance.give(p, "fakedeath");
+            } else if (modeTime > 2400) discard();
+        } else if (modeTime > 16) {
+            startChase(p, false);
+        }
+    }
+
+    private void lingerTick(Mode mode, ServerPlayer p, double dist) {
+        getNavigation().stop();
+        faceAt(p.getX(), p.getZ());
+        if (mode == Mode.PEEK) {
+            if (looking(p, 0.95)) stared++;
+            if (stared > 12 || modeTime > 80 || dist < 6) discard();
+        } else if (mode == Mode.WRONG) {
+            if (dist < 8 || modeTime > 200) discard();
+        } else if (dist < 16 || modeTime > 400) {
+            discard();
+        }
+    }
+
+    /** The Tree Switch: look away and back, and it is behind a nearer tree. */
+    private void switchTick(ServerPlayer p, double dist) {
+        getNavigation().stop();
+        faceAt(p.getX(), p.getZ());
+        boolean seeing = looking(p, 0.75) && p.hasLineOfSight(this);
+        if (seeing) {
+            wasSeen = true;
+            unseenTicks = 0;
+        } else if (wasSeen && ++unseenTicks > 25) {
+            Vec3 next = Haunts.treeSpot((ServerLevel) level(), p, 8, dist - 3);
+            if (next == null || ++moves > 3) { discard(); return; }
+            moveTo(next.x, next.y, next.z);
+            play(StalkerMod.WHISPER.get(), 0.8F);
+            wasSeen = false;
+            unseenTicks = 0;
+        }
+        if (dist < 7 || modeTime > 900) discard();
+    }
+
+    /** A player-shaped figure with no name. */
+    void stranger(ServerPlayer p) {
+        entityData.set(DISGUISE, Optional.of(UUID.randomUUID()));
+        apparition(Mode.STRANGER, p);
     }
 }

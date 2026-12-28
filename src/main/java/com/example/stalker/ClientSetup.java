@@ -96,7 +96,7 @@ public class ClientSetup {
             float bodyYaw = net.minecraft.util.Mth.rotLerp(partial, e.yBodyRotO, e.yBodyRot);
             pose.pushPose();
             pose.mulPose(com.mojang.math.Axis.YP.rotationDegrees(180 - bodyYaw));
-            pose.translate(0, 0.46F, 0.75F);                              // ankles in its hands
+            pose.translate(0, 0.522F, 0.630F);                              // ankles in its hands
             pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(105));   // head trails on the ground
             pose.scale(-CorpseRenderer.SIZE, -CorpseRenderer.SIZE, CorpseRenderer.SIZE);
             pose.translate(0, -1.5F, 0);
@@ -105,6 +105,23 @@ public class ClientSetup {
             dragged.renderToBuffer(pose, buffer.getBuffer(RenderType.entityTranslucent(CorpseRenderer.GORE)),
                     light, net.minecraft.client.renderer.texture.OverlayTexture.NO_OVERLAY, 1, 1, 1, 1);
             pose.popPose();
+        }
+
+        @Override
+        protected void setupRotations(StalkerEntity e, PoseStack pose, float age, float yaw, float partial) {
+            super.setupRotations(e, pose, age, yaw, partial);
+            float flat = e.mode() == StalkerEntity.Mode.DEAD ? 1
+                    : e.mode() == StalkerEntity.Mode.RISE ? Math.max(0, 1 - (e.tickCount + partial - e.modeStart) / 14F) : 0;
+            if (flat > 0) {
+                pose.translate(0, 0.2F * flat, 0);
+                pose.mulPose(com.mojang.math.Axis.XP.rotationDegrees(-90 * flat));
+            }
+        }
+
+        @Override
+        protected RenderType getRenderType(StalkerEntity e, boolean visible, boolean translucent, boolean glowing) {
+            // peeking round a corner: nothing but the eyes
+            return e.mode() == StalkerEntity.Mode.PEEK ? null : super.getRenderType(e, visible, translucent, glowing);
         }
 
         @Override

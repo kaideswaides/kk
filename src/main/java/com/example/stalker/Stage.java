@@ -21,11 +21,11 @@ public class Stage {
 
     static boolean allows(ServerPlayer p, String event) {
         int first = switch (event) {
-            case "observer", "tree" -> 1;
-            case "window" -> 2;
-            case "eat", "praise", "drag", "home", "animal" -> 3;
-            case "mimic", "mine", "door", "hallway" -> 4;
-            case "hunt" -> 5;
+            case "observer", "tree", "walk" -> 1;
+            case "window", "peek", "switch", "stranger" -> 2;
+            case "eat", "praise", "drag", "home", "animal", "wrong" -> 3;
+            case "mimic", "mine", "door", "hallway", "tunnel" -> 4;
+            case "hunt", "dead" -> 5;
             default -> 6;
         };
         return of(p) >= first;

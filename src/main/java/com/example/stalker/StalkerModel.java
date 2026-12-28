@@ -131,12 +131,16 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
                 foreR.xRot = foreL.xRot = -0.3F;
             }
         } else if (mode == StalkerEntity.Mode.DRAG) {
+            // fixed arms, so the hands stay locked on the ankles the renderer draws
             hips.y += 1;
-            torso.xRot = 0.55F + Math.abs(walk) * 0.12F; // hunched, hauling it behind
+            torso.xRot = 0.55F; torso.yRot = 0; torso.zRot = 0;
             head.xRot = -0.55F;
-            armR.xRot = armL.xRot = 0.65F;
-            armR.zRot = 0.12F; armL.zRot = -0.12F;
-            foreR.xRot = foreL.xRot = -0.1F;
+            armR.xRot = armL.xRot = 0.212F;
+            armR.yRot = armL.yRot = 0;
+            armR.zRot = -0.137F; armL.zRot = 0.137F;
+            foreR.xRot = foreL.xRot = 0.026F;
+            foreR.zRot = -0.000F; foreL.zRot = 0.000F;
+            foreR.getChild("hand_r").xRot = foreL.getChild("hand_l").xRot = -0.2F;
         } else if (mode == StalkerEntity.Mode.CHASE) {
             torso.xRot += 0.35F;
             head.xRot -= 0.3F;
@@ -205,6 +209,27 @@ public class StalkerModel extends HierarchicalModel<StalkerEntity> {
         }
         if (mode == StalkerEntity.Mode.CONTACT) {
             RoundMesh.jaw = 1.1F; head.zRot = 0.3F + Mth.sin(age * 4F) * 0.2F;
+        }
+        if (e.isSnapped()) {
+            // still kneeling, but the neck wrenches round to you
+            var me = net.minecraft.client.Minecraft.getInstance().player;
+            float toMe = (float) Math.toDegrees(Math.atan2(me.getZ() - e.getZ(), me.getX() - e.getX())) - 90;
+            torso.xRot = 0.3F; torso.zRot = 0;
+            head.xRot = -0.3F;
+            head.yRot = Mth.wrapDegrees(toMe - e.yBodyRot) * Mth.DEG_TO_RAD;
+            head.zRot = 0.6F;
+            RoundMesh.jaw = 0.5F;
+        }
+        if (mode == StalkerEntity.Mode.WRONG) { // body still, head turning on its own
+            head.yRot = age * 0.045F;
+            head.zRot = Mth.sin(age * 0.06F) * 1.2F;
+            head.xRot = 0;
+        }
+        if (e.isStunned()) {
+            hips.y = 14;
+            thighR.xRot = thighL.xRot = -1.2F; shinR.xRot = shinL.xRot = 2.3F;
+            torso.xRot = 0.7F; head.xRot = 0.5F; head.zRot = 0.3F;
+            armR.xRot = armL.xRot = -0.7F; foreR.xRot = foreL.xRot = -0.2F;
         }
         if (e.isClimbing()) {
             float claw = Mth.sin(age * 0.9F);
